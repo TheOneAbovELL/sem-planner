@@ -2,7 +2,7 @@
 
 Timetable, attendance, syllabus and planner for the 6th semester of B.Tech **CSE** and **AI & ML** at BIT Mesra, Patna Campus (Spring 2027).
 
-**Open it: https://theoneabovell.github.io/sem6-planner/**
+**Open it: https://theoneabovell.github.io/sem-planner/**
 
 ![Weekly timetable](docs/week.jpg)
 
@@ -26,7 +26,7 @@ Your data stays in your browser or app. No account is needed. If the person runn
 
 | Device | How |
 | --- | --- |
-| Android (APK) | Download `sem-six.apk` from the [latest release](https://github.com/TheOneAbovELL/sem6-planner/releases/latest) and open it. Android will ask you to allow installs from your browser. |
+| Android (APK) | Download `sem-six.apk` from the [latest release](https://github.com/TheOneAbovELL/sem-planner/releases/latest) and open it. Android will ask you to allow installs from your browser. |
 | Android, iPhone, iPad | Open the site, then choose **Install app** or **Add to Home Screen**. |
 | Windows, macOS, Linux | Open the site in Chrome or Edge and click the install icon in the address bar. |
 | Fully offline file | Download `sem-six.html` from the release and double-click it. |

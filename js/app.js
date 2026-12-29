@@ -647,7 +647,7 @@
       '<p class="muted">' + (state.backedUp ? 'Last backup file: ' + nice(L.iso(new Date(state.backedUp)), true) + '.' : 'No backup file saved yet.') + '</p><div class="toolbar"><button type="button" data-act="export">Save backup</button><label class="button">Restore from file<input type="file" accept=".json,application/json" data-change="import" hidden></label></div></details>' +
       '<details class="panel" data-id="set-app"><summary>Get the app</summary><p>On a phone, open this site in the browser and choose “Add to Home screen” or “Install app”. It then works without internet.</p>' +
       (installPrompt ? '<button type="button" class="primary" data-act="install">Install on this device</button>' : '') +
-      '<p><a href="https://github.com/TheOneAbovELL/sem6-planner/releases/latest" target="_blank" rel="noopener">Download the Android app or the single-file version</a></p>' +
+      '<p><a href="https://github.com/TheOneAbovELL/sem-planner/releases/latest" target="_blank" rel="noopener">Download the Android app or the single-file version</a></p>' +
       '<p class="muted">Version ' + CONFIG.version + '. <button type="button" class="link" data-act="update-check">Check for a newer one</button></p></details>' +
       '<details class="panel" data-id="set-reset"><summary>Start over</summary>' + (cloud.user() ? '<p class="muted">Signs you out and clears this device. The copy in your account stays.</p>' : '') + '<button type="button" class="danger" data-act="reset">Erase data on this device</button></details>';
   }
@@ -842,7 +842,7 @@
       });
     },
     'update-check': function () {
-      window.fetch('https://api.github.com/repos/TheOneAbovELL/sem6-planner/releases/latest').then(function (r) { return r.json(); }).then(function (r) {
+      window.fetch('https://api.github.com/repos/TheOneAbovELL/sem-planner/releases/latest').then(function (r) { return r.json(); }).then(function (r) {
         var latest = String(r.tag_name || '').replace(/^v/, '');
         if (!latest) throw new Error('none');
         var newer = latest.localeCompare(CONFIG.version, undefined, { numeric: true }) > 0;
