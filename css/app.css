@@ -271,6 +271,21 @@ section > ol li, section > ul:not([class]) li { margin-bottom: .3rem; }
 .account-card p { margin: .2rem 0 0; }
 .account { margin-top: 0; }
 
+/* ---------- folds ---------- */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-m); padding: 0 1rem; margin-top: .75rem; }
+.panel[open] { padding-bottom: 1rem; }
+.panel > summary { min-height: 3.25rem; color: var(--ink); font-weight: 600; }
+.month { border-bottom: 1px solid var(--line); }
+.month > summary { min-height: 3rem; color: var(--ink); font-weight: 600; }
+.month > summary small { margin-left: auto; color: var(--muted); font-weight: 400; }
+.month.past > summary { color: var(--muted); }
+.att.card { padding: .8rem .9rem; }
+.att .steps { margin: .5rem 0 0; }
+.att .step { display: flex; flex-direction: column; gap: .15rem; font-size: .75rem; }
+.att .step button { min-height: 2.5rem; width: 2.5rem; }
+.att .advice { margin: .35rem 0 0; }
+.att details summary { font-size: .8125rem; min-height: 2.25rem; }
+
 /* ---------- first run ---------- */
 .setup { max-width: 30rem; margin: 6vh auto 0; }
 .setup h1 { font-size: 2.3rem; letter-spacing: -.03em; }
@@ -337,3 +352,10 @@ main.enter .ring .value { animation: sweep .9s .15s var(--ease) backwards; }
 }
 @media (min-width: 48rem) { .tabs a { flex: 0 0 auto; padding: .65rem 1rem; } }
 .button { text-decoration: none; }
+@media (max-width: 47.99rem) {
+  .course-list { gap: .5rem; }
+  .course-list a { padding: .75rem .9rem; }
+  .course-list .code, .course-list p.muted { display: none; }
+  .course-list h2 { margin: 0; font-size: 1rem; }
+  .att-list { gap: .5rem; }
+}

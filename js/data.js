@@ -333,7 +333,7 @@
     { from: '2027-06-05', type: 'admin', name: 'Make-up examination result' }
   ];
 
-  /* Institute holiday list for 2027 (Notice 30, 16 December 2026), January to June.
+  /* Institute holiday list for 2027 (Notice 30, 16 December 2026), the whole year.
      Optional holidays apply to staff only: classes run as usual. */
   var HOLIDAY_LIST = [
     ['2027-01-01', "New Year's Day"], ['2027-01-12', 'Sohrai', 'optional'], ['2027-01-14', 'Makar Sankranti'],
@@ -341,7 +341,12 @@
     ['2027-03-10', 'Eid-ul-Fitr'], ['2027-03-22', 'Holi'], ['2027-03-23', 'Holi'], ['2027-03-26', 'Good Friday'],
     ['2027-04-09', 'Sarhul'], ['2027-04-14', 'Dr. B. R. Ambedkar Jayanti'], ['2027-04-15', 'Rama Navami'],
     ['2027-04-19', 'Mahavir Jayanti'], ['2027-05-17', 'Eid-ul-Zoha'], ['2027-05-20', 'Buddha Purnima'],
-    ['2027-06-16', 'Muharram']
+    ['2027-06-16', 'Muharram'], ['2027-07-05', 'Rath Yatra'], ['2027-08-15', 'Independence Day / Id-e-Milad-un-Nabi'],
+    ['2027-08-17', 'Raksha Bandhan', 'optional'], ['2027-08-25', 'Janmashtami'], ['2027-09-11', 'Karma Puja'],
+    ['2027-09-17', 'Vishwakarma Puja', 'optional'], ['2027-10-02', 'Gandhi Jayanti'], ['2027-10-06', 'Durga Puja'],
+    ['2027-10-07', 'Durga Puja'], ['2027-10-08', 'Durga Puja'], ['2027-10-09', 'Dussehra'], ['2027-10-29', 'Deepawali'],
+    ['2027-10-30', 'Govardhan Puja', 'optional'], ['2027-11-04', 'Chhath Puja'], ['2027-11-05', 'Chhath Puja'],
+    ['2027-11-14', 'Guru Nanak Jayanti'], ['2027-11-15', 'Birsa Jayanti / Jharkhand Foundation Day'], ['2027-12-25', 'Christmas']
   ];
 
   var DATA = {

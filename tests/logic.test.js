@@ -118,6 +118,13 @@ test('every module has its printed syllabus text', () => {
   });
 });
 
+test('the holiday list covers the year in date order', () => {
+  const dates = SEM.HOLIDAY_LIST.map((h) => h[0]);
+  assert.deepStrictEqual(dates, [...dates].sort());
+  assert.ok(dates.includes('2027-12-25'));
+  assert.ok(Object.keys(L.defaultState().holidays).every((d) => d <= '2027-06-30'));
+});
+
 test('a MOOC elective has no classes or attendance', () => {
   const s = state({ elective: 'MOOC' });
   assert.ok(!L.timetabled('CSE', s).includes('OE3'));

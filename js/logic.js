@@ -14,7 +14,8 @@
 
   function officialHolidays() {
     var out = {};
-    SEM.HOLIDAY_LIST.forEach(function (h) { if (!h[2]) out[h[0]] = h[1]; });
+    SEM.HOLIDAY_LIST.forEach(function (h) { /* Only the half year the semester can reach is applied to the timetable. */
+      if (!h[2] && h[0] <= '2027-06-30') out[h[0]] = h[1]; });
     return out;
   }
 

@@ -8,8 +8,14 @@
   var TABS = [['today', 'Today'], ['week', 'Week'], ['attendance', 'Attendance'], ['planner', 'Planner'], ['courses', 'Courses']];
 
   var state = L.normalise(Store.read());
-  var ui = { selected: null, month: null, weekDay: null, skipFrom: '', skipTo: '', taskFilter: 'open', days: [], protected: null, editing: null, newAccount: false, busy: false, syncError: '', authError: '' };
+  var ui = { selected: null, month: null, weekDay: null, skipFrom: '', skipTo: '', taskFilter: 'open', days: [], protected: null, editing: null, calendar: 'dates', newAccount: false, busy: false, syncError: '', authError: '' };
   var main = document.getElementById('main');
+
+  /* Some in-app and private browsers accept the app but keep nothing. */
+  var keeps = (function () {
+    try { window.localStorage.setItem('semsix.probe', '1'); window.localStorage.removeItem('semsix.probe'); return true; } catch (e) { return false; }
+  })();
+  var NOT_KEEPING = '<p class="notice" role="alert">This browser is not keeping data, so it will be gone when you close or refresh. Open the site in Chrome or Safari, outside private mode.</p>';
 
   /* ---------- storage and helpers ---------- */
   function save() {
@@ -281,7 +287,7 @@
     var unmarked = L.unmarkedBefore(state, today()).length;
 
     var coming = L.eventsFrom(today()).filter(function (e) { return e.type === 'exam' || e.name === 'Last day of classes' || e.from === state.start; }).slice(0, 3);
-    return '<header class="hero"><p class="date">' + nice(today(), true) + (state.name ? ', ' + esc(state.name) : '') + '</p>' +
+    return (keeps ? '' : NOT_KEEPING) + '<header class="hero"><p class="date">' + nice(today(), true) + (state.name ? ', ' + esc(state.name) : '') + '</p>' +
       '<h1>' + esc(headline) + '</h1><p>' + esc(sub) + '</p>' + (current ? '<div class="progress" aria-hidden="true"><i style="width:' + done + '%"></i></div>' : '') + '</header>' +
       rail(date) +
       '<div class="today-grid"><div>' +
@@ -295,7 +301,7 @@
         return '<li class="short"><a href="#attendance">' + esc(short(c)) + '</a> ' + pct(x.pct) + '. ' + adviceText(x) + '.</li>';
       }).join('') + '</ul>' : '') + '</section>' +
       '<section><div class="section-head"><h2>Coming up</h2><a href="#calendar">Full calendar</a></div>' + eventList(coming, true) + '</section>' +
-      '<section><div class="section-head"><h2>Due this week</h2><a href="#planner">Add work</a></div>' + (due.length ? taskList(due) : '<p class="empty">No assignments or exams added for the next 7 days.</p>') + '</section>' +
+      '<section><div class="section-head"><h2>Due this week</h2><button type="button" class="link" data-act="add-work">Add work</button></div>' + (due.length ? taskList(due) : '<p class="empty">No assignments or exams added for the next 7 days.</p>') + '</section>' +
       '</div></div>';
   }
 
@@ -346,9 +352,9 @@
       var end = p.possible ? 'Attend ' + p.must + ' of the ' + p.left + ' left to finish at ' + state.target + '%' : 'Cannot reach ' + state.target + '%: only ' + p.left + ' left';
       return '<li class="att card ' + statusOf(s) + '-course ' + cls(c) + '"><div class="att-head"><a href="#course/' + c + '">' + esc(title(c)) + '</a><b class="att-big ' + statusOf(s) + '">' + pct(s.pct) + '</b></div>' +
         '<div class="bar" aria-hidden="true"><i style="width:' + (s.pct || 0) + '%"></i><em style="left:' + state.target + '%"></em></div>' +
-        '<p class="advice">' + adviceText(s) + '.</p><p class="muted">' + s.attended + ' of ' + s.held + ' attended. ' + (p.left ? end + '.' : 'No classes left.') + '</p>' +
+        '<p class="advice">' + adviceText(s) + '.</p>' +
         '<div class="steps">' + stepper(c, 'attended', 'Attended', s.attended) + stepper(c, 'held', 'Held', s.held) + '</div>' +
-        '<details data-id="open-' + c + '"><summary>Type earlier totals</summary><p class="muted">For classes you have not marked day by day.</p><form data-form="opening" data-course="' + c + '" class="inline">' +
+        '<details data-id="open-' + c + '"><summary>More</summary><p class="muted">' + (p.left ? end + '.' : 'No classes left.') + '</p><p class="muted">Type totals for classes you have not marked day by day.</p><form data-form="opening" data-course="' + c + '" class="inline">' +
         '<label>Attended<input type="number" min="0" max="999" name="attended" value="' + esc(o.attended || 0) + '"></label>' +
         '<label>Held<input type="number" min="0" max="999" name="held" value="' + esc(o.held || 0) + '"></label><button>Save</button></form></details></li>';
     }).join('');
@@ -362,7 +368,7 @@
       }).join('') + '</tbody></table>' : '<p class="empty">No unmarked classes in those dates.</p>';
     }
 
-    return '<header class="page"><h1>Attendance</h1><p class="muted">Target ' + state.target + '% in each course. Tap + to log today: under Attended if you went, under Held if you missed it.</p></header>' + summaryCard() +
+    return '<header class="page"><h1>Attendance</h1><p class="muted">Target ' + state.target + '% in each course. + under Attended if you went, under Held if you missed it.</p></header>' + summaryCard() +
       '<ul class="att-list">' + rows + '</ul>' +
       '<section><h2>Check before you skip</h2><form data-form="skip" class="inline"><label>From<input type="date" name="from" required value="' + ui.skipFrom + '" min="' + state.start + '" max="' + state.end + '"></label>' +
       '<label>To<input type="date" name="to" value="' + ui.skipTo + '" min="' + state.start + '" max="' + state.end + '"></label><button>Show effect</button></form>' + sim + '</section>';
@@ -385,10 +391,10 @@
 
   function taskForm(sel) {
     var t = state.tasks.filter(function (x) { return x.id === ui.editing; })[0];
-    return '<section id="work"><h2>' + (t ? 'Edit work' : 'Add work') + '</h2><form data-form="task" class="task-form"><label class="wide">What<input name="title" required maxlength="140" placeholder="ML assignment 1" value="' + esc(t ? t.title : '') + '"></label>' +
+    return '<details id="work" class="panel" data-id="work' + (t ? t.id : '') + '"' + (t ? ' open' : '') + '><summary>' + (t ? 'Edit work' : 'Add work') + '</summary><form data-form="task" class="task-form"><label class="wide">What<input name="title" required maxlength="140" placeholder="ML assignment 1" value="' + esc(t ? t.title : '') + '"></label>' +
       '<label>Type<select name="type">' + ['Assignment', 'Quiz', 'Exam', 'Lab file', 'Study', 'Project', 'Other'].map(function (o) { return '<option' + (t && t.type === o ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select></label>' +
       '<label>Course<select name="course">' + courseOptions(t && t.course, 'None') + '</select></label><label>Due<input type="date" name="date" value="' + esc(t ? t.date : sel) + '"></label><button class="primary">' + (t ? 'Save changes' : 'Add') + '</button>' +
-      (t ? '<button type="button" data-act="task-cancel">Cancel</button>' : '') + '</form></section>';
+      (t ? '<button type="button" data-act="task-cancel">Cancel</button>' : '') + '</form></details>';
   }
 
   function viewPlanner() {
@@ -429,7 +435,7 @@
       '<form data-form="extra" class="inline"><label>Extra class<select name="course">' + courseOptions() + '</select></label><label>Period<select name="period">' + SEM.PERIODS.map(function (p) { return '<option value="' + p.n + '">' + p.start + '</option>'; }).join('') + '</select></label><button>Add class</button></form></details></section></div>' +
       taskForm(sel) +
       '<section><div class="segmented"><button type="button" data-act="filter" data-v="open" aria-pressed="' + (ui.taskFilter === 'open') + '">To do</button><button type="button" data-act="filter" data-v="done" aria-pressed="' + (ui.taskFilter === 'done') + '">Done</button></div>' +
-      (upcoming.length ? taskList(upcoming) : '<p class="empty">' + (ui.taskFilter === 'open' ? 'Nothing to do. Add work above.' : 'Nothing finished yet.') + '</p>') + '</section>';
+      (upcoming.length ? taskList(upcoming) : '<p class="empty">' + (ui.taskFilter === 'open' ? 'Nothing to do. Use Add work to plan something.' : 'Nothing finished yet.') + '</p>') + '</section>';
   }
 
   function topicProgress(c) {
@@ -558,12 +564,52 @@
       }).join('') + '</div>' + body + '</div>';
   }
 
+  /* One fold per month, in date order. The month with the next entry starts open. */
+  function byMonth(prefix, items, row) {
+    var months = [], map = {}, now = today(), opened = false;
+    items.forEach(function (x) {
+      var m = x.from.slice(0, 7);
+      if (!map[m]) months.push(map[m] = { id: m, items: [] });
+      map[m].items.push(x);
+    });
+    return months.map(function (m) {
+      var next = !opened && m.items.some(function (x) { return (x.to || x.from) >= now; });
+      if (next) opened = true;
+      var past = m.items.every(function (x) { return (x.to || x.from) < now; });
+      return '<details class="month' + (past ? ' past' : '') + '" data-id="' + prefix + m.id + '"' + (next ? ' open' : '') + '><summary><span>' + MONTHS[Number(m.id.slice(5)) - 1] + ' ' + m.id.slice(0, 4) + '</span><small>' + m.items.length + '</small></summary><ul class="events">' + m.items.map(row).join('') + '</ul></details>';
+    }).join('');
+  }
+
+  /* Back-to-back days of the same holiday become one entry. */
+  function holidayRanges() {
+    var out = [];
+    SEM.HOLIDAY_LIST.forEach(function (h) {
+      var last = out[out.length - 1];
+      if (last && last.name === h[1] && L.addDays(last.to || last.from, 1) === h[0]) last.to = h[0];
+      else out.push({ from: h[0], name: h[1], optional: !!h[2] });
+    });
+    return out;
+  }
+
+  function eventRow(e) {
+    var now = today(), on = now >= e.from && now <= (e.to || e.from), past = (e.to || e.from) < now, wait = daysBetween(now, e.from);
+    return '<li class="ev-' + e.type + (past ? ' past' : '') + '"><b>' + span(e) + '</b><span>' + esc(e.name) + '</span><small>' +
+      (on ? 'On now' : past ? 'Over' : 'In ' + wait + (wait === 1 ? ' day' : ' days')) + (e.noClass ? ', no classes' : '') + '</small></li>';
+  }
+
+  function holidayRow(h) {
+    var end = h.to || h.from, day = L.parse(h.from).getDay();
+    var note = h.optional ? 'Staff option, classes run' : !h.to && (day === 0 || day === 6) ? 'Weekend' : '';
+    return '<li class="' + (end < today() ? 'past' : '') + '"><b>' + span(h) + '</b><span>' + esc(h.name) + '</span><small>' + note + '</small></li>';
+  }
+
   function viewCalendar() {
-    return '<header class="page"><h1>Academic calendar</h1><p>Spring 2027, undergraduate students.</p></header>' +
-      eventList(SEM.EVENTS.slice().sort(function (x, y) { return x.from < y.from ? -1 : 1; })) +
-      '<section><h2>Institute holidays, January to June</h2><ul class="events">' + SEM.HOLIDAY_LIST.map(function (h) {
-        return '<li class="' + (h[0] < today() ? 'past' : '') + '"><b>' + nice(h[0]) + '</b><span>' + esc(h[1]) + '</span><small>' + (h[2] ? 'Staff option only, classes run' : '') + '</small></li>';
-      }).join('') + '</ul><p class="muted">Dates that depend on the moon can change at short notice, and the Patna centre may swap a regional holiday for another. Change any day from the Planner.</p></section>';
+    var holidays = ui.calendar === 'holidays';
+    var events = SEM.EVENTS.slice().sort(function (x, y) { return x.from < y.from ? -1 : 1; });
+    return '<header class="page"><h1>Calendar</h1><p>' + (holidays ? 'Institute holidays for 2027.' : 'Academic dates for Spring 2027, undergraduate students.') + '</p></header>' +
+      '<div class="segmented"><button type="button" data-act="calendar" data-v="dates" aria-pressed="' + !holidays + '">Exams and dates</button><button type="button" data-act="calendar" data-v="holidays" aria-pressed="' + holidays + '">Holidays</button></div>' +
+      (holidays ? byMonth('h', holidayRanges(), holidayRow) + '<p class="muted">From the institute notice of 16 December 2026. Dates that depend on the moon can change, and the Patna centre may swap a regional holiday for another. Change any day from the Planner.</p>'
+        : byMonth('e', events, eventRow));
   }
 
   function viewFaculty() {
@@ -583,7 +629,7 @@
     var holidays = Object.keys(state.holidays).sort();
     return '<header class="page"><h1>Settings</h1><p>' + (cloud.user() ? 'Saved on this device and in your account.' : 'Everything is stored on this device only. Nothing is sent anywhere.') + '</p></header>' +
       accountCard() +
-      '<form data-form="settings" class="settings">' +
+      '<details class="panel" data-id="set-main" open><summary>Branch and semester</summary><form data-form="settings" class="settings">' +
       '<label>Your name<input name="name" maxlength="40" value="' + esc(state.name) + '"></label>' +
       '<label>Branch<select name="branch">' + opt('CSE', 'CSE', state.branch) + opt('AIML', 'AI and ML', state.branch) + '</select></label>' +
       '<label>Open Elective III<select name="elective">' + opt('', 'Not chosen', state.elective) + SEM.ELECTIVES.map(function (e) { return opt(e.code, e.code + ' (' + (e.online ? 'online course' : SEM.FACULTY[e.faculty] + ', ' + e.room) + ')', state.elective); }).join('') + '</select></label>' +
@@ -592,18 +638,18 @@
       '<label>Attendance target (%)<input type="number" name="target" min="1" max="100" required value="' + state.target + '"></label>' +
       '<label>A 3-hour lab counts as<select name="labCount">' + opt('periods', '3 classes', state.labCount) + opt('sessions', '1 class', state.labCount) + '</select></label>' +
       '<label>Appearance<select name="theme">' + opt('auto', 'Match device', state.theme) + opt('light', 'Light', state.theme) + opt('dark', 'Dark', state.theme) + '</select></label>' +
-      '<button class="primary">Save settings</button></form>' +
-      '<section><h2>Holidays</h2><p class="muted">Filled in from the institute holiday list. Remove or add days if a notice changes them; add from the Planner.</p>' +
-      (holidays.length ? '<ul class="plain">' + holidays.map(function (d) { return '<li>' + nice(d) + ' ' + esc(state.holidays[d]) + ' <button type="button" class="link" data-act="drop-holiday" data-date="' + esc(d) + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="empty">No holidays added.</p>') + '</section>' +
-      '<section><h2>Your data</h2><p>Saved on this device in a database, with a daily snapshot for the last 14 days. Site updates do not touch it.</p>' +
+      '<button class="primary">Save settings</button></form></details>' +
+      '<details class="panel" data-id="set-holidays"><summary>Holidays applied to your timetable</summary><p class="muted">Filled in from the institute holiday list. Remove or add days if a notice changes them; add from the Planner.</p>' +
+      (holidays.length ? '<ul class="plain">' + holidays.map(function (d) { return '<li>' + nice(d) + ' ' + esc(state.holidays[d]) + ' <button type="button" class="link" data-act="drop-holiday" data-date="' + esc(d) + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="empty">No holidays added.</p>') + '</details>' +
+      '<details class="panel" data-id="set-data"><summary>Your data and backups</summary><p>Saved on this device in a database, with a daily snapshot for the last 14 days. Site updates do not touch it.</p>' +
       '<p class="muted">' + (ui.protected ? 'This browser has agreed not to clear it to free space.' : 'This browser may clear it if space runs low. Installing the app and saving backups protects you.') + ' Clearing browsing data still removes this copy' + (cloud.user() ? ', and signing in again brings it back.' : ', so keep a backup file.') + '</p>' +
       (ui.days.length ? '<form data-form="snapshot" class="inline"><label>Go back to how things were on<select name="day">' + ui.days.map(function (d) { return '<option value="' + d + '">' + nice(d, true) + '</option>'; }).join('') + '</select></label><button>Restore that day</button></form>' : '') +
-      '<p class="muted">' + (state.backedUp ? 'Last backup file: ' + nice(L.iso(new Date(state.backedUp)), true) + '.' : 'No backup file saved yet.') + '</p><div class="toolbar"><button type="button" data-act="export">Save backup</button><label class="button">Restore from file<input type="file" accept=".json,application/json" data-change="import" hidden></label></div></section>' +
-      '<section><h2>Get the app</h2><p>On a phone, open this site in the browser and choose “Add to Home screen” or “Install app”. It then works without internet.</p>' +
+      '<p class="muted">' + (state.backedUp ? 'Last backup file: ' + nice(L.iso(new Date(state.backedUp)), true) + '.' : 'No backup file saved yet.') + '</p><div class="toolbar"><button type="button" data-act="export">Save backup</button><label class="button">Restore from file<input type="file" accept=".json,application/json" data-change="import" hidden></label></div></details>' +
+      '<details class="panel" data-id="set-app"><summary>Get the app</summary><p>On a phone, open this site in the browser and choose “Add to Home screen” or “Install app”. It then works without internet.</p>' +
       (installPrompt ? '<button type="button" class="primary" data-act="install">Install on this device</button>' : '') +
       '<p><a href="https://github.com/TheOneAbovELL/sem6-planner/releases/latest" target="_blank" rel="noopener">Download the Android app or the single-file version</a></p>' +
-      '<p class="muted">Version ' + CONFIG.version + '. <button type="button" class="link" data-act="update-check">Check for a newer one</button></p></section>' +
-      '<section><h2>Start over</h2>' + (cloud.user() ? '<p class="muted">Signs you out and clears this device. The copy in your account stays.</p>' : '') + '<button type="button" class="danger" data-act="reset">Erase data on this device</button></section>';
+      '<p class="muted">Version ' + CONFIG.version + '. <button type="button" class="link" data-act="update-check">Check for a newer one</button></p></details>' +
+      '<details class="panel" data-id="set-reset"><summary>Start over</summary>' + (cloud.user() ? '<p class="muted">Signs you out and clears this device. The copy in your account stays.</p>' : '') + '<button type="button" class="danger" data-act="reset">Erase data on this device</button></details>';
   }
 
   function accountCard() {
@@ -663,7 +709,7 @@
   }
 
   function viewSetup() {
-    return '<div class="setup"><h1>Your 6th semester, in one place</h1><p>Timetable, attendance, syllabus and deadlines for BIT Mesra, Patna Campus, Spring 2027.</p>' +
+    return '<div class="setup">' + (keeps ? '' : NOT_KEEPING) + '<h1>Your 6th semester, in one place</h1><p>Timetable, attendance, syllabus and deadlines for BIT Mesra, Patna Campus, Spring 2027.</p>' +
       '<form data-form="setup"><label>Your name (optional)<input name="name" maxlength="40" autocomplete="given-name"></label>' +
       '<fieldset><legend>Choose your branch</legend>' + Object.keys(SEM.BRANCHES).map(function (b) {
         return '<label class="choice"><input type="radio" name="branch" value="' + b + '" required><span><b>' + b + '</b>' + SEM.BRANCHES[b].name + '</span></label>';
@@ -775,6 +821,10 @@
       if (route().name === 'planner') render(); else location.hash = 'planner';
       setTimeout(function () { var w = document.getElementById('work'); if (w) { w.scrollIntoView({ block: 'center' }); w.querySelector('input').focus(); } }, 60);
     },
+    'add-work': function () {
+      location.hash = 'planner';
+      setTimeout(function () { var w = document.getElementById('work'); if (w) { w.open = true; w.querySelector('input').focus(); } }, 60);
+    },
     'task-cancel': function () { ui.editing = null; render(); },
     'auth-mode': function (el) { ui.newAccount = el.dataset.v === 'new'; ui.authError = ''; var f = main.querySelector('[name=email]'); ui.email = f ? f.value : ''; render(); },
     forgot: function () {
@@ -828,6 +878,7 @@
       var flip = function () { state.theme = themeIsDark() ? 'light' : 'dark'; commit(); };
       if (document.startViewTransition) document.startViewTransition(flip); else flip();
     },
+    calendar: function (el) { ui.calendar = el.dataset.v; render(); },
     weekday: function (el) { ui.weekDay = Number(el.dataset.v); render(); },
     print: function () { window.print(); },
     ics: function () {
