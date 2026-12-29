@@ -1,21 +1,74 @@
 /* Screens and interaction. */
 (function () {
   'use strict';
-  var SEM = window.SEM, L = window.Logic, Store = window.Store;
+  var SEM = window.SEM, L = window.Logic, Store = window.Store, CONFIG = window.CONFIG;
+  var cloud = window.Sync.create({ config: CONFIG.firebase, fetch: window.fetch.bind(window), storage: window.localStorage });
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var TABS = [['today', 'Today'], ['week', 'Week'], ['attendance', 'Attendance'], ['planner', 'Planner'], ['courses', 'Courses']];
 
   var state = L.normalise(Store.read());
-  var ui = { selected: null, month: null, weekDay: null, skipFrom: '', skipTo: '', taskFilter: 'open', days: [], protected: null };
+  var ui = { selected: null, month: null, weekDay: null, skipFrom: '', skipTo: '', taskFilter: 'open', days: [], protected: null, editing: null, newAccount: false, busy: false, syncError: '', authError: '' };
   var main = document.getElementById('main');
 
   /* ---------- storage and helpers ---------- */
   function save() {
     state.saved = Math.max(Date.now(), state.saved + 1);
+    persist();
+    scheduleSync(2000);
+  }
+  function persist() {
     Store.write(state, today()).then(function (ok) {
       if (!ok) toast('This browser is blocking storage, so changes will be lost when you close it.');
     });
+  }
+
+  /* ---------- account sync ---------- */
+  var syncTimer = null, syncing = false;
+  function scheduleSync(wait) {
+    if (!cloud.enabled || !cloud.user()) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(syncNow, wait);
+  }
+  function syncNow() {
+    if (!cloud.enabled || !cloud.user()) return Promise.resolve();
+    if (syncing) { scheduleSync(1500); return Promise.resolve(); }
+    syncing = true;
+    var sent = JSON.parse(JSON.stringify(state));
+    showSync();
+    return cloud.sync(sent).then(function (r) {
+      /* Anything changed while the request was on its way is kept on top. */
+      var next = L.merge(sent, state, r.state);
+      var changed = !L.same(next, state);
+      if (changed) {
+        state = next;
+        undoState = null;
+        persist();
+      }
+      r.done();
+      ui.syncError = '';
+      if (changed) refresh();
+      if (!L.same(next, r.state)) scheduleSync(2000);
+    }).catch(function (e) {
+      ui.syncError = e.message;
+      if (e.code === 'SIGNED_OUT') { toast(e.message); refresh(); }
+    }).then(function () { syncing = false; showSync(); });
+  }
+  /* Redraw, unless that would throw away something being typed. */
+  function refresh() {
+    var a = document.activeElement;
+    if (a && main.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox') return;
+    render();
+  }
+  function syncLine() {
+    if (syncing) return 'Syncing…';
+    if (ui.syncError) return 'Not synced yet. ' + ui.syncError + ' Your changes are kept on this device.';
+    var at = cloud.lastSync();
+    return at ? 'Synced ' + nice(L.iso(new Date(at))) + ' at ' + new Date(at).toTimeString().slice(0, 5) + '.' : 'Waiting for the first sync.';
+  }
+  function showSync() {
+    var el = document.getElementById('sync-line');
+    if (el) el.textContent = syncLine();
   }
   /* The database copy wins if it is newer, or if the working copy was lost. */
   function recover() {
@@ -51,6 +104,7 @@
   }
   function daysBetween(a, b) { return Math.round((L.parse(b) - L.parse(a)) / 86400000); }
   function course(id) { return SEM.COURSES[id]; }
+  function moocCode() { var e = L.electiveOf(state); return e && e.courseCode && e.courseCode[state.branch] || 'MOOC'; }
   function title(id) { return id === 'OE3' && state.elective ? 'Open Elective III: ' + state.elective : course(id).title; }
   function short(id) { return id === 'OE3' && state.elective ? state.elective : course(id).short; }
   function branch() { return SEM.BRANCHES[state.branch]; }
@@ -74,18 +128,20 @@
     undoState = before;
     toast(message, true);
   }
-  function hasClasses(c) { return L.timetabled(state.branch).indexOf(c) >= 0; }
+  function classCourses() { return L.timetabled(state.branch, state); }
+  function hasClasses(c) { return classCourses().indexOf(c) >= 0; }
+  function weekSlots(d) { return branch().week[d].filter(function (s) { return s[1] !== 'OE3' || !L.isOnline(state); }); }
   function ring(value, status) {
     return '<span class="ring-wrap"><svg class="ring ' + status + '" viewBox="0 0 100 100" aria-hidden="true" style="--p:' + (value || 0) + '"><circle class="track" cx="50" cy="50" r="44" pathLength="100"/><circle class="value" cx="50" cy="50" r="44" pathLength="100"/></svg><b>' + (value == null ? '–' : Math.round(value) + '%') + '</b></span>';
   }
   function overall() {
     var a = 0, h = 0;
-    L.timetabled(state.branch).forEach(function (c) { var s = L.stats(state, c); a += s.attended; h += s.held; });
+    classCourses().forEach(function (c) { var s = L.stats(state, c); a += s.attended; h += s.held; });
     return { attended: a, held: h, pct: h ? a / h * 100 : null };
   }
   function summaryCard(extra) {
     var o = overall();
-    var short_ = L.timetabled(state.branch).filter(function (c) { return statusOf(L.stats(state, c)) === 'short'; }).length;
+    var short_ = classCourses().filter(function (c) { return statusOf(L.stats(state, c)) === 'short'; }).length;
     var line = !o.held ? 'Mark a class and your percentage shows here.'
       : short_ ? short_ + (short_ === 1 ? ' course is' : ' courses are') + ' below ' + state.target + '%.'
         : 'Every course is at ' + state.target + '% or more.';
@@ -217,7 +273,7 @@
       sub = d <= state.end ? 'Next classes on ' + nice(d, true) + '.' : 'The semester timetable has ended.';
     }
 
-    var low = L.timetabled(state.branch).filter(function (c) { return statusOf(L.stats(state, c)) === 'short'; });
+    var low = classCourses().filter(function (c) { return statusOf(L.stats(state, c)) === 'short'; });
     var done = 0;
     if (current) { var ct = L.timesOf(current); done = (mins - L.minutes(ct.start)) / (L.minutes(ct.end) - L.minutes(ct.start)) * 100; }
     var due = state.tasks.filter(function (t) { return !t.done && t.date && daysBetween(today(), t.date) <= 7; })
@@ -244,7 +300,6 @@
   }
 
   function viewWeek() {
-    var week = branch().week;
     var todayDay = new Date().getDay();
     if (!ui.weekDay) ui.weekDay = todayDay >= 1 && todayDay <= 5 ? todayDay : 1;
     var clock = new Date(), nowMins = clock.getHours() * 60 + clock.getMinutes();
@@ -259,7 +314,7 @@
       var row = '<tr' + (d === todayDay ? ' class="is-today"' : '') + '><th scope="row">' + DAYS[d] + '</th>', p = 1;
       while (p <= 7) {
         if (p === 5) row += '<td class="lunch-col"></td>';
-        var s = week[d].filter(function (x) { return x[0] === p; })[0];
+        var s = weekSlots(d).filter(function (x) { return x[0] === p; })[0];
         var len = s ? s[2] || 1 : 1;
         row += '<td' + (len > 1 ? ' colspan="' + len + '"' : '') + '>' + (s ? cell(s, d) : '') + '</td>';
         p += len;
@@ -269,7 +324,7 @@
 
     var daily = '<div class="day-view"><div class="segmented">' + [1, 2, 3, 4, 5].map(function (d) {
       return '<button type="button" data-act="weekday" data-v="' + d + '" aria-pressed="' + (ui.weekDay === d) + '">' + DAYS[d].slice(0, 3) + '</button>';
-    }).join('') + '</div><ul class="classes">' + week[ui.weekDay].map(function (s) {
+    }).join('') + '</div><ul class="classes">' + weekSlots(ui.weekDay).map(function (s) {
       return classRow({ period: s[0], course: s[1], len: s[2] || 1, key: '' }, {});
     }).join('') + '</ul></div>';
 
@@ -278,14 +333,22 @@
       (window.AndroidApp ? '' : '<button type="button" data-act="print">Print</button>') + '</div>' + grid + daily;
   }
 
+  function stepper(c, field, label, value) {
+    var button = function (d, sign, verb) {
+      return '<button type="button" data-act="step" data-id="' + c + '" data-key="' + field + '" data-v="' + d + '" aria-label="' + verb + ' one ' + label.toLowerCase() + ' class in ' + esc(short(c)) + '">' + sign + '</button>';
+    };
+    return '<div class="step"><span>' + label + '</span><div>' + button(-1, '−', 'Remove') + '<b>' + value + '</b>' + button(1, '+', 'Add') + '</div></div>';
+  }
+
   function viewAttendance() {
-    var rows = L.timetabled(state.branch).map(function (c) {
+    var rows = classCourses().map(function (c) {
       var s = L.stats(state, c), p = L.projection(state, c, today()), o = state.opening[c] || {};
       var end = p.possible ? 'Attend ' + p.must + ' of the ' + p.left + ' left to finish at ' + state.target + '%' : 'Cannot reach ' + state.target + '%: only ' + p.left + ' left';
       return '<li class="att card ' + statusOf(s) + '-course ' + cls(c) + '"><div class="att-head"><a href="#course/' + c + '">' + esc(title(c)) + '</a><b class="att-big ' + statusOf(s) + '">' + pct(s.pct) + '</b></div>' +
         '<div class="bar" aria-hidden="true"><i style="width:' + (s.pct || 0) + '%"></i><em style="left:' + state.target + '%"></em></div>' +
         '<p class="advice">' + adviceText(s) + '.</p><p class="muted">' + s.attended + ' of ' + s.held + ' attended. ' + (p.left ? end + '.' : 'No classes left.') + '</p>' +
-        '<details data-id="open-' + c + '"><summary>Add classes marked elsewhere</summary><form data-form="opening" data-course="' + c + '" class="inline">' +
+        '<div class="steps">' + stepper(c, 'attended', 'Attended', s.attended) + stepper(c, 'held', 'Held', s.held) + '</div>' +
+        '<details data-id="open-' + c + '"><summary>Type earlier totals</summary><p class="muted">For classes you have not marked day by day.</p><form data-form="opening" data-course="' + c + '" class="inline">' +
         '<label>Attended<input type="number" min="0" max="999" name="attended" value="' + esc(o.attended || 0) + '"></label>' +
         '<label>Held<input type="number" min="0" max="999" name="held" value="' + esc(o.held || 0) + '"></label><button>Save</button></form></details></li>';
     }).join('');
@@ -299,7 +362,7 @@
       }).join('') + '</tbody></table>' : '<p class="empty">No unmarked classes in those dates.</p>';
     }
 
-    return '<header class="page"><h1>Attendance</h1><p class="muted">Target ' + state.target + '% in each course.</p></header>' + summaryCard() +
+    return '<header class="page"><h1>Attendance</h1><p class="muted">Target ' + state.target + '% in each course. Tap + to log today: under Attended if you went, under Held if you missed it.</p></header>' + summaryCard() +
       '<ul class="att-list">' + rows + '</ul>' +
       '<section><h2>Check before you skip</h2><form data-form="skip" class="inline"><label>From<input type="date" name="from" required value="' + ui.skipFrom + '" min="' + state.start + '" max="' + state.end + '"></label>' +
       '<label>To<input type="date" name="to" value="' + ui.skipTo + '" min="' + state.start + '" max="' + state.end + '"></label><button>Show effect</button></form>' + sim + '</section>';
@@ -310,7 +373,7 @@
       var late = !t.done && t.date && t.date < today();
       return '<li class="' + (t.done ? 'done' : '') + '"><label><input type="checkbox" data-change="task-done" data-id="' + esc(t.id) + '"' + (t.done ? ' checked' : '') + '><span>' + esc(t.title) + '</span></label>' +
         '<small class="' + (late ? 'short' : '') + '">' + esc(t.type) + (t.course && course(t.course) ? ', ' + esc(short(t.course)) : '') + (t.date ? ', ' + nice(t.date) : '') + (late ? ', overdue' : '') + '</small>' +
-        '<button type="button" class="link" data-act="task-delete" data-id="' + esc(t.id) + '">Delete</button></li>';
+        '<span class="task-actions"><button type="button" class="link" data-act="task-edit" data-id="' + esc(t.id) + '">Edit</button><button type="button" class="link" data-act="task-delete" data-id="' + esc(t.id) + '">Delete</button></span></li>';
     }).join('') + '</ul>';
   }
 
@@ -318,6 +381,14 @@
     return (blank ? '<option value="">' + blank + '</option>' : '') + branch().courses.filter(function (c) { return blank || hasClasses(c); }).map(function (c) {
       return '<option value="' + c + '"' + (c === selected ? ' selected' : '') + '>' + esc(short(c)) + '</option>';
     }).join('');
+  }
+
+  function taskForm(sel) {
+    var t = state.tasks.filter(function (x) { return x.id === ui.editing; })[0];
+    return '<section id="work"><h2>' + (t ? 'Edit work' : 'Add work') + '</h2><form data-form="task" class="task-form"><label class="wide">What<input name="title" required maxlength="140" placeholder="ML assignment 1" value="' + esc(t ? t.title : '') + '"></label>' +
+      '<label>Type<select name="type">' + ['Assignment', 'Quiz', 'Exam', 'Lab file', 'Study', 'Project', 'Other'].map(function (o) { return '<option' + (t && t.type === o ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select></label>' +
+      '<label>Course<select name="course">' + courseOptions(t && t.course, 'None') + '</select></label><label>Due<input type="date" name="date" value="' + esc(t ? t.date : sel) + '"></label><button class="primary">' + (t ? 'Save changes' : 'Add') + '</button>' +
+      (t ? '<button type="button" data-act="task-cancel">Cancel</button>' : '') + '</form></section>';
   }
 
   function viewPlanner() {
@@ -356,9 +427,7 @@
         return '<option value="' + n + '"' + (Number(state.follows[sel]) === n ? ' selected' : '') + '>' + DAYS[n] + '</option>';
       }).join('') + '</select></label><button>Apply</button></form>' +
       '<form data-form="extra" class="inline"><label>Extra class<select name="course">' + courseOptions() + '</select></label><label>Period<select name="period">' + SEM.PERIODS.map(function (p) { return '<option value="' + p.n + '">' + p.start + '</option>'; }).join('') + '</select></label><button>Add class</button></form></details></section></div>' +
-      '<section><h2>Add work</h2><form data-form="task" class="task-form"><label class="wide">What<input name="title" required maxlength="140" placeholder="ML assignment 1"></label>' +
-      '<label>Type<select name="type"><option>Assignment</option><option>Quiz</option><option>Exam</option><option>Lab file</option><option>Study</option><option>Project</option><option>Other</option></select></label>' +
-      '<label>Course<select name="course">' + courseOptions('', 'None') + '</select></label><label>Due<input type="date" name="date" value="' + sel + '"></label><button class="primary">Add</button></form></section>' +
+      taskForm(sel) +
       '<section><div class="segmented"><button type="button" data-act="filter" data-v="open" aria-pressed="' + (ui.taskFilter === 'open') + '">To do</button><button type="button" data-act="filter" data-v="done" aria-pressed="' + (ui.taskFilter === 'done') + '">Done</button></div>' +
       (upcoming.length ? taskList(upcoming) : '<p class="empty">' + (ui.taskFilter === 'open' ? 'Nothing to do. Add work above.' : 'Nothing finished yet.') + '</p>') + '</section>';
   }
@@ -400,7 +469,7 @@
       '<ul class="course-list" id="course-cards"' + (searching ? ' hidden' : '') + '>' +
       branch().courses.map(function (c) {
         var k = course(c), p = topicProgress(c);
-        return '<li class="' + cls(c) + '"><a href="#course/' + c + '"><span class="code">' + (c === 'OE3' ? 'Elective' : k.code) + '</span><h2>' + esc(title(c)) + '</h2><p>' + esc(L.teacherOf(state, c)) + '</p><p class="muted">' + k.credits + ' credits, ' + k.category.toLowerCase() + '</p>' +
+        return '<li class="' + cls(c) + '"><a href="#course/' + c + '"><span class="code">' + (c !== 'OE3' ? k.code : L.isOnline(state) ? moocCode() : 'Elective') + '</span><h2>' + esc(title(c)) + '</h2><p>' + esc(L.teacherOf(state, c)) + '</p><p class="muted">' + k.credits + ' credits, ' + k.category.toLowerCase() + '</p>' +
           (p.total ? '<div class="bar" aria-hidden="true"><i style="width:' + (p.done / p.total * 100) + '%"></i></div><p class="muted">' + p.done + ' of ' + p.total + ' topics covered</p>' : '') + '</a></li>';
       }).join('') + '</ul>';
   }
@@ -413,7 +482,7 @@
     var k = course(c), s = L.stats(state, c), p = topicProgress(c);
     var slots = [];
     [1, 2, 3, 4, 5].forEach(function (d) {
-      branch().week[d].forEach(function (x) { if (x[1] === c) slots.push(DAYS[d] + ' ' + L.timesOf({ period: x[0], len: x[2] || 1 }).start); });
+      weekSlots(d).forEach(function (x) { if (x[1] === c) slots.push(DAYS[d] + ' ' + L.timesOf({ period: x[0], len: x[2] || 1 }).start); });
     });
     var next = -1;
     k.modules.some(function (m, i) { if (moduleDone(c, i) < m.topics.length) { next = i; return true; } return false; });
@@ -422,7 +491,7 @@
     };
     return '<dl class="facts card"><dt>Taught by</dt><dd>' + esc(L.teacherOf(state, c)) + '</dd><dt>Room</dt><dd>' + esc(L.roomOf(state, c)) + '</dd><dt>Classes</dt><dd>' + (slots.join(', ') || 'No timetable slot') + '</dd>' +
       (slots.length ? '<dt>Attendance</dt><dd>' + pct(s.pct) + ' (' + s.attended + ' of ' + s.held + ')</dd>' : '') + (k.prereq ? '<dt>Before this</dt><dd>' + esc(k.prereq) + '</dd>' : '') + '</dl>' +
-      (k.note ? '<p class="notice">' + esc(k.note) + '</p>' : '') +
+      (c === 'OE3' && L.isOnline(state) ? '<p class="notice">Massive Open Online Course III, 3 credits. It has no class slot, so there is no attendance to mark. Add its assignment deadlines in the <a href="#planner">Planner</a>.</p>' : k.note ? '<p class="notice">' + esc(k.note) + '</p>' : '') +
       (p.total ? '<section><h2>' + (next < 0 ? 'Syllabus covered' : 'Study next') + '</h2><p class="muted">' + p.done + ' of ' + p.total + ' topics covered.</p>' +
         (next < 0 ? '' : '<ul class="mods">' + moduleRow(c, next) + '</ul>') + '</section>' : '') +
       fold('co', 'Course outcomes', k.outcomes) + fold('obj', 'Objectives', k.objectives);
@@ -467,7 +536,7 @@
     var k = course(c);
     var tabs = [['', 'Overview']];
     if (k.modules.length) tabs.push(['syllabus', 'Syllabus']);
-    if (k.evaluation.length) tabs.push(['marks', 'Marks']);
+    if (k.evaluation.length && !(c === 'OE3' && L.isOnline(state))) tabs.push(['marks', 'Marks']);
     if (k.textbooks.length || k.references.length) tabs.push(['books', 'Books']);
     tabs.push(['notes', 'Notes']);
 
@@ -483,7 +552,7 @@
       : courseOverview(c);
 
     return '<p class="back"><a href="#courses">All courses</a></p><header class="page course-head ' + cls(c) + '"><h1>' + esc(title(c)) + '</h1>' +
-      '<p>' + k.code + ', ' + k.type.toLowerCase() + ', ' + k.credits + ' credits, ' + k.category.toLowerCase() + '</p></header>' +
+      '<p>' + (c === 'OE3' && L.isOnline(state) ? moocCode() : k.code) + ', ' + k.type.toLowerCase() + ', ' + k.credits + ' credits, ' + k.category.toLowerCase() + '</p></header>' +
       '<div class="' + cls(c) + '"><div class="tabs" role="navigation" aria-label="Course sections">' + tabs.map(function (t) {
         return '<a href="#course/' + c + (t[0] ? '/' + t[0] : '') + '"' + (t[0] === tab ? ' aria-current="page"' : '') + '>' + t[1] + '</a>';
       }).join('') + '</div>' + body + '</div>';
@@ -500,7 +569,7 @@
   function viewFaculty() {
     var b = branch(), seen = {};
     b.courses.forEach(function (c) {
-      var codes = c === 'OE3' ? (L.electiveOf(state) ? [L.electiveOf(state).faculty] : []) : b.teachers[c] ? b.teachers[c].split(' / ') : [];
+      var codes = c === 'OE3' ? (L.electiveOf(state) && !L.isOnline(state) ? [L.electiveOf(state).faculty] : []) : b.teachers[c] ? b.teachers[c].split(' / ') : [];
       codes.forEach(function (f) { (seen[f] = seen[f] || []).push(c); });
     });
     return '<p class="back"><a href="#courses">All courses</a></p><header class="page"><h1>Faculty</h1><p>Who teaches ' + state.branch + ' 6th semester, as listed in the timetable.</p></header><ul class="faculty">' +
@@ -512,11 +581,12 @@
   function viewSettings() {
     var opt = function (v, label, cur) { return '<option value="' + v + '"' + (String(cur) === String(v) ? ' selected' : '') + '>' + label + '</option>'; };
     var holidays = Object.keys(state.holidays).sort();
-    return '<header class="page"><h1>Settings</h1><p>Everything is stored on this device only. Nothing is sent anywhere.</p></header>' +
+    return '<header class="page"><h1>Settings</h1><p>' + (cloud.user() ? 'Saved on this device and in your account.' : 'Everything is stored on this device only. Nothing is sent anywhere.') + '</p></header>' +
+      accountCard() +
       '<form data-form="settings" class="settings">' +
       '<label>Your name<input name="name" maxlength="40" value="' + esc(state.name) + '"></label>' +
       '<label>Branch<select name="branch">' + opt('CSE', 'CSE', state.branch) + opt('AIML', 'AI and ML', state.branch) + '</select></label>' +
-      '<label>Open Elective III<select name="elective">' + opt('', 'Not chosen', state.elective) + SEM.ELECTIVES.map(function (e) { return opt(e.code, e.code + ' (' + SEM.FACULTY[e.faculty] + ', ' + e.room + ')', state.elective); }).join('') + '</select></label>' +
+      '<label>Open Elective III<select name="elective">' + opt('', 'Not chosen', state.elective) + SEM.ELECTIVES.map(function (e) { return opt(e.code, e.code + ' (' + (e.online ? 'online course' : SEM.FACULTY[e.faculty] + ', ' + e.room) + ')', state.elective); }).join('') + '</select></label>' +
       '<label>First day of classes<input type="date" name="start" required value="' + state.start + '"></label>' +
       '<label>Last day of classes<input type="date" name="end" required value="' + state.end + '"></label>' +
       '<label>Attendance target (%)<input type="number" name="target" min="1" max="100" required value="' + state.target + '"></label>' +
@@ -526,13 +596,70 @@
       '<section><h2>Holidays</h2><p class="muted">Filled in from the institute holiday list. Remove or add days if a notice changes them; add from the Planner.</p>' +
       (holidays.length ? '<ul class="plain">' + holidays.map(function (d) { return '<li>' + nice(d) + ' ' + esc(state.holidays[d]) + ' <button type="button" class="link" data-act="drop-holiday" data-date="' + esc(d) + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="empty">No holidays added.</p>') + '</section>' +
       '<section><h2>Your data</h2><p>Saved on this device in a database, with a daily snapshot for the last 14 days. Site updates do not touch it.</p>' +
-      '<p class="muted">' + (ui.protected ? 'This browser has agreed not to clear it to free space.' : 'This browser may clear it if space runs low. Installing the app and saving backups protects you.') + ' Clearing browsing data still removes it, and it does not sync between devices.</p>' +
+      '<p class="muted">' + (ui.protected ? 'This browser has agreed not to clear it to free space.' : 'This browser may clear it if space runs low. Installing the app and saving backups protects you.') + ' Clearing browsing data still removes this copy' + (cloud.user() ? ', and signing in again brings it back.' : ', so keep a backup file.') + '</p>' +
       (ui.days.length ? '<form data-form="snapshot" class="inline"><label>Go back to how things were on<select name="day">' + ui.days.map(function (d) { return '<option value="' + d + '">' + nice(d, true) + '</option>'; }).join('') + '</select></label><button>Restore that day</button></form>' : '') +
       '<p class="muted">' + (state.backedUp ? 'Last backup file: ' + nice(L.iso(new Date(state.backedUp)), true) + '.' : 'No backup file saved yet.') + '</p><div class="toolbar"><button type="button" data-act="export">Save backup</button><label class="button">Restore from file<input type="file" accept=".json,application/json" data-change="import" hidden></label></div></section>' +
       '<section><h2>Get the app</h2><p>On a phone, open this site in the browser and choose “Add to Home screen” or “Install app”. It then works without internet.</p>' +
       (installPrompt ? '<button type="button" class="primary" data-act="install">Install on this device</button>' : '') +
-      '<p><a href="https://github.com/TheOneAbovELL/sem6-planner/releases/latest" target="_blank" rel="noopener">Download the Android app or the single-file version</a></p></section>' +
-      '<section><h2>Start over</h2><button type="button" class="danger" data-act="reset">Erase my data</button></section>';
+      '<p><a href="https://github.com/TheOneAbovELL/sem6-planner/releases/latest" target="_blank" rel="noopener">Download the Android app or the single-file version</a></p>' +
+      '<p class="muted">Version ' + CONFIG.version + '. <button type="button" class="link" data-act="update-check">Check for a newer one</button></p></section>' +
+      '<section><h2>Start over</h2>' + (cloud.user() ? '<p class="muted">Signs you out and clears this device. The copy in your account stays.</p>' : '') + '<button type="button" class="danger" data-act="reset">Erase data on this device</button></section>';
+  }
+
+  function accountCard() {
+    if (!cloud.enabled) return '';
+    var me = cloud.user();
+    return '<section class="card account-card"><div><h2>' + (me ? esc(me.email) : 'Keep your data everywhere') + '</h2><p class="muted" ' + (me ? 'id="sync-line">' + esc(syncLine()) : '>Make an account to see the same attendance on your phone and laptop.') + '</p></div><a class="button' + (me ? '' : ' primary') + '" href="#account">' + (me ? 'Manage' : 'Sign in') + '</a></section>';
+  }
+
+  function viewAccount() {
+    var me = cloud.user();
+    var head = '<p class="back"><a href="#' + (state.branch ? 'settings' : 'today') + '">Back</a></p>';
+    if (me) {
+      return head + '<header class="page"><h1>Your account</h1><p>Signed in as ' + esc(me.email) + '.</p></header>' +
+        '<p id="sync-line" aria-live="polite">' + esc(syncLine()) + '</p><div class="toolbar"><button type="button" class="primary" data-act="sync-now">Sync now</button><button type="button" data-act="sign-out">Sign out</button></div>' +
+        '<section><h2>On a shared device</h2><p class="muted">Signs out and removes your data from this device. It stays in your account.</p><button type="button" data-act="sign-out-clear">Sign out and clear this device</button></section>' +
+        '<section><h2>Delete account</h2><p class="muted">Removes your account and its online copy. Data on this device stays.</p><form data-form="delete-account" class="inline"><label>Password<input type="password" name="password" required autocomplete="current-password"></label><button class="danger">Delete my account</button></form>' +
+        (ui.authError ? '<p class="notice" role="alert">' + esc(ui.authError) + '</p>' : '') + '</section>';
+    }
+    var fresh = ui.newAccount;
+    return head + '<div class="setup account"><h1>' + (fresh ? 'Create your account' : 'Sign in') + '</h1><p>Your attendance, plans and notes, the same on every device.</p>' +
+      '<div class="segmented"><button type="button" data-act="auth-mode" data-v="in" aria-pressed="' + !fresh + '">Sign in</button><button type="button" data-act="auth-mode" data-v="new" aria-pressed="' + fresh + '">New account</button></div>' +
+      '<form data-form="auth"><label>Email<input type="email" name="email" required autocomplete="email" value="' + esc(ui.email || '') + '"></label>' +
+      '<label>Password<input type="password" name="password" required ' + (fresh ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"') + '></label>' +
+      (ui.authError ? '<p class="notice" role="alert">' + esc(ui.authError) + '</p>' : '') +
+      '<button class="primary"' + (ui.busy ? ' disabled' : '') + '>' + (ui.busy ? 'Please wait…' : fresh ? 'Create account' : 'Sign in') + '</button></form>' +
+      (fresh ? '' : '<p><button type="button" class="link" data-act="forgot">Forgot password?</button></p>') +
+      '<p class="muted">Your email and the data in this app are stored in Google Firebase. Other users cannot see them; the person who runs this site can. Use a password you do not use elsewhere.</p></div>';
+  }
+
+  /* After sign-in: bring both copies together. */
+  function signedIn(me) {
+    var owner = cloud.owner();
+    if (owner && owner !== me.uid && state.branch) {
+      if (!confirm('This device holds data from another account. Replace it with yours?')) { cloud.signOut(); return Promise.resolve(); }
+      var theme = state.theme;
+      state = L.defaultState();
+      state.theme = theme;
+      Store.clearDays();
+      persist();
+    }
+    return syncNow().then(function () {
+      location.hash = state.branch ? 'today' : '';
+      render();
+      toast(ui.syncError ? ui.syncError : 'Signed in.');
+    });
+  }
+
+  function wipeDevice() {
+    var last = state.saved;
+    state = L.defaultState();
+    state.saved = last;
+    cloud.forget();
+    location.hash = '';
+    persist();
+    render();
+    Store.clearDays().then(function () { ui.days = []; });
   }
 
   function viewSetup() {
@@ -540,8 +667,9 @@
       '<form data-form="setup"><label>Your name (optional)<input name="name" maxlength="40" autocomplete="given-name"></label>' +
       '<fieldset><legend>Choose your branch</legend>' + Object.keys(SEM.BRANCHES).map(function (b) {
         return '<label class="choice"><input type="radio" name="branch" value="' + b + '" required><span><b>' + b + '</b>' + SEM.BRANCHES[b].name + '</span></label>';
-      }).join('') + '</fieldset><label>Open Elective III (you can choose later)<select name="elective"><option value="">Not decided</option>' + SEM.ELECTIVES.map(function (e) { return '<option value="' + e.code + '">' + e.code + ' (' + SEM.FACULTY[e.faculty] + ')</option>'; }).join('') + '</select></label><button class="primary">Open my timetable</button></form>' +
-      '<p class="muted">Your data stays on this device.</p></div>';
+      }).join('') + '</fieldset><label>Open Elective III (you can choose later)<select name="elective"><option value="">Not decided</option>' + SEM.ELECTIVES.map(function (e) { return '<option value="' + e.code + '">' + e.code + ' (' + (e.online ? 'online course' : SEM.FACULTY[e.faculty]) + ')</option>'; }).join('') + '</select></label><button class="primary">Open my timetable</button></form>' +
+      (cloud.enabled ? '<p><a href="#account">I already have an account</a></p>' : '') +
+      '<p class="muted">Your data stays on this device' + (cloud.enabled ? ' unless you make an account' : '') + '.</p></div>';
   }
 
   /* ---------- rendering ---------- */
@@ -573,29 +701,56 @@
     var key = state.branch ? r.name + '/' + (r.arg || '') + '/' + (r.sub || '') : 'setup';
     var entering = key !== shownRoute;
     shownRoute = key;
-    var open = {};
+    var open = {}, focus = entering ? null : focusSelector();
     if (!entering) main.querySelectorAll('details[data-id]').forEach(function (d) { open[d.dataset.id] = d.open; });
     main.classList.toggle('enter', entering);
     if (!state.branch) {
       nav.hidden = true;
-      main.innerHTML = viewSetup();
+      main.innerHTML = r.name === 'account' && cloud.enabled ? viewAccount() : viewSetup();
+      restoreFocus(focus);
       return;
     }
     nav.hidden = false;
     var views = { today: viewToday, week: viewWeek, attendance: viewAttendance, planner: viewPlanner, courses: viewCourses, calendar: viewCalendar, faculty: viewFaculty, settings: viewSettings };
+    if (cloud.enabled) views.account = viewAccount;
     var name = r.name, html;
     if (name === 'course' && branch().courses.indexOf(r.arg) >= 0) { html = viewCourse(r.arg, r.sub); name = 'courses'; }
-    else { if (!views[name]) name = 'today'; html = views[name](); if (name === 'faculty') name = 'courses'; if (name === 'calendar') name = 'planner'; }
+    else { if (!views[name]) name = 'today'; html = views[name](); if (name === 'faculty') name = 'courses'; if (name === 'calendar') name = 'planner'; if (name === 'account') name = 'settings'; }
     main.innerHTML = html;
     main.querySelectorAll('details[data-id]').forEach(function (d) { if (d.dataset.id in open) d.open = open[d.dataset.id]; });
     nav.querySelectorAll('a[data-tab]').forEach(function (a) {
       if (a.dataset.tab === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    restoreFocus(focus);
     var railBox = main.querySelector('.rail-scroll'), line = railBox && railBox.querySelector('.now-line');
     if (line) railBox.scrollLeft = line.offsetLeft - railBox.clientWidth / 2;
   }
 
+  /* Redrawing replaces the elements, so keyboard users need their place back. */
+  function focusSelector() {
+    var a = document.activeElement;
+    if (!a || !main.contains(a)) return null;
+    var attrs = ['data-act', 'data-change', 'data-id', 'data-key', 'data-date', 'data-v'].filter(function (n) { return a.hasAttribute(n); })
+      .map(function (n) { return '[' + n + '="' + CSS.escape(a.getAttribute(n)) + '"]'; }).join('');
+    return attrs ? a.tagName.toLowerCase() + attrs : null;
+  }
+  function restoreFocus(selector) {
+    var el = selector && main.querySelector(selector);
+    if (el) el.focus({ preventScroll: true });
+  }
+
   function commit() { save(); render(); }
+  /* A change to the timetable, which also drops marks on classes it removed. */
+  function reschedule(message, date, change) {
+    var before = JSON.stringify(state);
+    change();
+    var gone = L.orphanMarks(state, date);
+    gone.forEach(function (k) { delete state.marks[k]; });
+    commit();
+    if (!gone.length) { if (message) toast(message); return; }
+    undoState = before;
+    toast((message ? message + ' ' : '') + gone.length + (gone.length === 1 ? ' mark' : ' marks') + ' for removed classes cleared.', true);
+  }
 
   /* ---------- actions ---------- */
   var actions = {
@@ -603,8 +758,46 @@
       var k = el.dataset.key;
       if (state.marks[k] === el.dataset.v) delete state.marks[k]; else state.marks[k] = el.dataset.v;
       commit();
-      var again = main.querySelector('[data-key="' + CSS.escape(k) + '"][data-v="' + el.dataset.v + '"]');
-      if (again) again.focus({ preventScroll: true });
+    },
+    step: function (el) {
+      var c = el.dataset.id, field = el.dataset.key, d = Number(el.dataset.v) * L.units(state, c);
+      var o = state.opening[c] || { held: 0, attended: 0 };
+      var held = o.held + d, attended = o.attended + (field === 'attended' ? d : 0);
+      if (held < 0 || attended < 0 || attended > held) {
+        toast(field === 'held' && o.held > 0 ? 'Use − under Attended for that class.' : 'That class was marked on a day. Change it in the Planner.');
+        return;
+      }
+      state.opening[c] = { held: held, attended: attended };
+      commit();
+    },
+    'task-edit': function (el) {
+      ui.editing = el.dataset.id;
+      if (route().name === 'planner') render(); else location.hash = 'planner';
+      setTimeout(function () { var w = document.getElementById('work'); if (w) { w.scrollIntoView({ block: 'center' }); w.querySelector('input').focus(); } }, 60);
+    },
+    'task-cancel': function () { ui.editing = null; render(); },
+    'auth-mode': function (el) { ui.newAccount = el.dataset.v === 'new'; ui.authError = ''; var f = main.querySelector('[name=email]'); ui.email = f ? f.value : ''; render(); },
+    forgot: function () {
+      var f = main.querySelector('[name=email]');
+      if (!f.value || !f.checkValidity()) { toast('Type your email first.'); f.focus(); return; }
+      cloud.resetPassword(f.value).then(function () { toast('If that email has an account, a reset link is on its way.'); }, function (e) { toast(e.message); });
+    },
+    'sync-now': function () { syncNow(); },
+    'sign-out': function () { cloud.signOut(); render(); toast('Signed out. Your data is still on this device.'); },
+    'sign-out-clear': function () {
+      syncNow().then(function () {
+        if (ui.syncError && !confirm('The latest changes are not in your account yet. Clear this device anyway?')) return;
+        wipeDevice();
+        toast('Signed out and cleared.');
+      });
+    },
+    'update-check': function () {
+      window.fetch('https://api.github.com/repos/TheOneAbovELL/sem6-planner/releases/latest').then(function (r) { return r.json(); }).then(function (r) {
+        var latest = String(r.tag_name || '').replace(/^v/, '');
+        if (!latest) throw new Error('none');
+        var newer = latest.localeCompare(CONFIG.version, undefined, { numeric: true }) > 0;
+        toast(newer ? 'Version ' + latest + ' is out. Use the download link above.' : 'You have the latest version.');
+      }).catch(function () { toast('Could not check. Are you online?'); });
     },
     'mark-module': function (el) {
       var p = el.dataset.id.split('.'), c = p[0], i = Number(p[1]), m = course(c).modules[i];
@@ -650,8 +843,8 @@
       render();
     },
     filter: function (el) { ui.taskFilter = el.dataset.v; render(); },
-    unholiday: function () { delete state.holidays[ui.selected]; commit(); },
-    'drop-holiday': function (el) { delete state.holidays[el.dataset.date]; commit(); },
+    unholiday: function () { reschedule('', ui.selected, function () { delete state.holidays[ui.selected]; }); },
+    'drop-holiday': function (el) { reschedule('', el.dataset.date, function () { delete state.holidays[el.dataset.date]; }); },
     'remove-extra': function (el) {
       state.extras = state.extras.filter(function (x) { return x.id !== el.dataset.id; });
       Object.keys(state.marks).forEach(function (k) { if (k.split('|')[1] === 'x' + el.dataset.id) delete state.marks[k]; });
@@ -667,13 +860,9 @@
     },
     install: function () { if (installPrompt) installPrompt.prompt(); },
     reset: function () {
-      if (!confirm('Erase all attendance, plans, marks and notes on this device? This cannot be undone.')) return;
-      var last = state.saved;
-      state = L.defaultState();
-      state.saved = last;
-      location.hash = '';
-      commit();
-      Store.clearDays().then(function () { ui.days = []; });
+      var online = cloud.user() ? ' The copy in your account stays.' : ' This cannot be undone.';
+      if (!confirm('Erase all attendance, plans, marks and notes on this device?' + online)) return;
+      wipeDevice();
     }
   };
 
@@ -698,17 +887,46 @@
       toast('Saved.');
     },
     skip: function (f) { ui.skipFrom = f.get('from'); ui.skipTo = f.get('to'); },
-    holiday: function (f) { state.holidays[ui.selected] = f.get('name').trim(); },
-    follows: function (f) { if (f.get('day')) { state.follows[ui.selected] = Number(f.get('day')); delete state.holidays[ui.selected]; } else delete state.follows[ui.selected]; },
+    holiday: function (f) {
+      reschedule('', ui.selected, function () { state.holidays[ui.selected] = f.get('name').trim(); });
+      return false;
+    },
+    follows: function (f) {
+      reschedule('', ui.selected, function () {
+        if (f.get('day')) { state.follows[ui.selected] = Number(f.get('day')); delete state.holidays[ui.selected]; } else delete state.follows[ui.selected];
+      });
+      return false;
+    },
+    auth: function (f) {
+      if (ui.busy) return false;
+      var email = f.get('email').trim(), password = f.get('password');
+      ui.email = email; ui.authError = ''; ui.busy = true;
+      render();
+      (ui.newAccount ? cloud.signUp : cloud.signIn)(email, password)
+        .then(function (me) { return signedIn(me); })
+        .catch(function (e) { ui.authError = e.message; })
+        .then(function () { ui.busy = false; if (route().name === 'account') render(); });
+      return false;
+    },
+    'delete-account': function (f) {
+      if (!confirm('Delete your account and its online copy? This cannot be undone.')) return false;
+      ui.authError = '';
+      cloud.deleteAccount(f.get('password')).then(function () { render(); toast('Account deleted.'); }, function (e) { ui.authError = e.message; render(); });
+      return false;
+    },
     extra: function (f) {
-      state.extras.push({ id: Date.now().toString(36), date: ui.selected, course: f.get('course'), period: Number(f.get('period')) });
+      state.extras.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date: ui.selected, course: f.get('course'), period: Number(f.get('period')) });
       toast('Extra class added.');
     },
     task: function (f) {
       var t = f.get('title').trim();
       if (!t) return false;
-      state.tasks.push({ id: Date.now().toString(36), title: t, type: f.get('type'), course: f.get('course'), date: f.get('date'), done: false });
-      toast('Added.');
+      var fields = { title: t, type: f.get('type'), course: f.get('course'), date: f.get('date') };
+      var old = state.tasks.filter(function (x) { return x.id === ui.editing; })[0];
+      if (old) Object.assign(old, fields);
+      else state.tasks.push(Object.assign({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), done: false }, fields));
+      ui.editing = null;
+      toast(old ? 'Changes saved.' : 'Added.');
     },
     scores: function (f, el) {
       var out = {};
@@ -718,10 +936,15 @@
     },
     settings: function (f) {
       if (f.get('end') < f.get('start')) { toast('The last day must be after the first day.'); return false; }
-      ['name', 'branch', 'elective', 'start', 'end', 'labCount', 'theme'].forEach(function (k) { state[k] = String(f.get(k)).trim(); });
-      state.target = Number(f.get('target'));
-      ui.selected = ui.month = null;
-      shownRoute = null;
+      var branchChanged = f.get('branch') !== state.branch, electiveChanged = f.get('elective') !== state.elective;
+      var apply = function () {
+        ['name', 'branch', 'elective', 'start', 'end', 'labCount', 'theme'].forEach(function (k) { state[k] = String(f.get(k)).trim(); });
+        state.target = Number(f.get('target'));
+        ui.selected = ui.month = null;
+        shownRoute = null;
+      };
+      if (branchChanged || electiveChanged) { reschedule('Settings saved.', null, apply); return false; }
+      apply();
       toast('Settings saved.');
     }
   };
@@ -791,8 +1014,12 @@
   setInterval(function () { if (state.branch && route().name === 'today' && !document.hidden) render(); }, 60000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && route().name === 'today') render(); });
 
+  window.addEventListener('online', function () { scheduleSync(500); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) scheduleSync(300); });
+  setInterval(function () { if (!document.hidden) scheduleSync(0); }, 60000);
+
   render();
-  recover().then(refreshStorageInfo);
+  recover().then(function () { refreshStorageInfo(); scheduleSync(0); });
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && document.querySelector('link[rel=manifest]')) {
     navigator.serviceWorker.register('sw.js').catch(function () {});

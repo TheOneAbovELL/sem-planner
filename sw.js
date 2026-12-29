@@ -1,6 +1,6 @@
 /* Fresh from the network when online, from the cache when not. */
-const CACHE = 'semsix-v4';
-const FILES = ['./', 'index.html', 'css/app.css', 'js/data.js', 'js/logic.js', 'js/storage.js', 'js/syllabus.js', 'js/app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'semsix-v5';
+const FILES = ['./', 'index.html', 'css/app.css', 'js/data.js', 'js/logic.js', 'js/storage.js', 'js/syllabus.js', 'js/config.js', 'js/sync.js', 'js/app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

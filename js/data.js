@@ -40,7 +40,9 @@
     { code: 'M&I', faculty: 'NP', room: 'LH-12' },
     { code: 'IPE', faculty: 'NM', room: 'LH-13' },
     { code: 'ENDP', faculty: 'AK', room: 'LH-14' },
-    { code: 'FL', faculty: 'ARV', room: 'LG-1' }
+    { code: 'FL', faculty: 'ARV', room: 'LG-1' },
+    /* An online course taken for credit instead of a classroom elective: no slot, no attendance. */
+    { code: 'MOOC', online: true, courseCode: { AIML: 'AIMC302' } }
   ];
 
   var THEORY_EVAL = [

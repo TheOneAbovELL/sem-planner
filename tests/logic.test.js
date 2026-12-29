@@ -117,3 +117,45 @@ test('every module has its printed syllabus text', () => {
     assert.strictEqual((text[c] || []).length, data.COURSES[c].modules.length, c);
   });
 });
+
+test('a MOOC elective has no classes or attendance', () => {
+  const s = state({ elective: 'MOOC' });
+  assert.ok(!L.timetabled('CSE', s).includes('OE3'));
+  assert.strictEqual(L.sessionsBetween(s, s.start, s.end).filter((x) => x.course === 'OE3').length, 0);
+  assert.strictEqual(L.teacherOf(s, 'OE3'), 'Online course');
+  assert.ok(L.timetabled('CSE', state()).includes('OE3'));
+});
+
+test('unsafe saved values are dropped', () => {
+  const s = L.normalise(JSON.parse('{"marks":{"2027-01-11|1|MLL":"P","junk":"P","2027-01-11|1|__proto__":"A","2027-01-12|2|ML":"X"},"follows":{"2027-01-09":9},"notes":{"ML":{"a":1}},"elective":"nope","tasks":[{"title":5,"date":"<b>"}]}'));
+  assert.deepStrictEqual(s.marks, { '2027-01-11|1|MLL': 'P' });
+  assert.deepStrictEqual(s.follows, {});
+  assert.deepStrictEqual(s.notes, {});
+  assert.strictEqual(s.elective, '');
+  assert.deepStrictEqual(s.tasks[0], { id: 't0', title: '', type: 'Other', course: '', date: '', done: false });
+});
+
+test('marks on a day that became a holiday are found', () => {
+  const s = state({ marks: { '2027-01-11|1|MLL': 'P', '2027-01-18|1|MLL': 'P' } });
+  s.holidays['2027-01-11'] = 'Strike';
+  assert.deepStrictEqual(L.orphanMarks(s), ['2027-01-11|1|MLL']);
+  assert.deepStrictEqual(L.orphanMarks(s, '2027-01-18'), []);
+});
+
+test('merging keeps changes from both devices, including deletions', () => {
+  const task = (id, title) => ({ id, title, type: 'Other', course: '', date: '', done: false });
+  const base = L.normalise(state({ marks: { '2027-01-11|1|MLL': 'P' }, tasks: [task('a', 'old'), task('b', 'gone')] }));
+  const phone = L.normalise(state({ marks: { '2027-01-11|1|MLL': 'A', '2027-01-12|2|ML': 'P' }, tasks: [task('a', 'old')], saved: 5 }));
+  const laptop = L.normalise(state({ marks: { '2027-01-11|1|MLL': 'P', '2027-01-12|3|WSN': 'P' }, tasks: [task('a', 'new'), task('b', 'gone')], notes: { ML: 'hi' }, saved: 9 }));
+  const m = L.merge(base, phone, laptop);
+  assert.deepStrictEqual(m.marks, { '2027-01-11|1|MLL': 'A', '2027-01-12|2|ML': 'P', '2027-01-12|3|WSN': 'P' });
+  assert.deepStrictEqual(m.tasks, [task('a', 'new')]);
+  assert.strictEqual(m.notes.ML, 'hi');
+  assert.strictEqual(m.saved, 9);
+});
+
+test('a first sign-in on an empty device takes the account data', () => {
+  const cloud = L.normalise(state({ branch: 'AIML', name: 'A', marks: { '2027-01-11|2|DL': 'P' } }));
+  const m = L.merge(null, L.defaultState(), cloud);
+  assert.ok(L.same(m, cloud));
+});

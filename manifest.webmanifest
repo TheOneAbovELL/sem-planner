@@ -2,7 +2,13 @@
   "name": "Sem Six: BIT Patna timetable and attendance",
   "short_name": "Sem Six",
   "description": "6th semester timetable, attendance, syllabus and planner for CSE and AI and ML.",
+  "id": "./",
   "start_url": "./",
+  "shortcuts": [
+    { "name": "Attendance", "url": "./#attendance" },
+    { "name": "Week", "url": "./#week" },
+    { "name": "Planner", "url": "./#planner" }
+  ],
   "scope": "./",
   "display": "standalone",
   "background_color": "#0b0d12",

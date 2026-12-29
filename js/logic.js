@@ -55,6 +55,45 @@
     };
   }
 
+  var DATE = /^\d{4}-\d{2}-\d{2}$/;
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function obj(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+  function text(v) { return typeof v === 'string' ? v : ''; }
+  function count(v) { return Math.max(0, Math.floor(Number(v)) || 0); }
+
+  /* Keeps the entries of a map for which `value` returns something. */
+  function clean(map, key, value) {
+    var out = {};
+    Object.keys(map).forEach(function (k) {
+      if (k === '__proto__' || !key(k)) return;
+      var v = value(map[k]);
+      if (v !== undefined) out[k] = v;
+    });
+    return out;
+  }
+
+  function sanitise(s) {
+    var isDate = function (k) { return DATE.test(k); };
+    var isCourse = function (k) { return has(SEM.COURSES, k); };
+    s.holidays = clean(s.holidays, isDate, function (v) { return text(v); });
+    s.follows = clean(s.follows, isDate, function (v) { return Number(v) >= 1 && Number(v) <= 5 ? Math.floor(Number(v)) : undefined; });
+    s.marks = clean(s.marks, function (k) { var p = k.split('|'); return p.length === 3 && DATE.test(p[0]) && isCourse(p[2]); },
+      function (v) { return v === 'P' || v === 'A' || v === 'C' ? v : undefined; });
+    s.opening = clean(s.opening, isCourse, function (v) { var h = count(obj(v).held); return { held: h, attended: Math.min(h, count(obj(v).attended)) }; });
+    s.scores = clean(s.scores, isCourse, function (v) {
+      return clean(obj(v), function (k) { return /^\d+$/.test(k); }, function (n) { return n !== '' && isFinite(n) ? Number(n) : undefined; });
+    });
+    s.topics = clean(s.topics, function () { return true; }, function (v) { return v ? 1 : undefined; });
+    s.notes = clean(s.notes, isCourse, function (v) { return text(v) || undefined; });
+    s.extras = s.extras.filter(function (x) { return x.id && DATE.test(x.date) && isCourse(x.course) && x.period >= 1 && x.period <= SEM.PERIODS.length; })
+      .map(function (x) { return { id: String(x.id), date: x.date, course: x.course, period: Math.floor(x.period) }; });
+    s.tasks = s.tasks.map(function (t, i) {
+      return { id: String(t.id || 't' + i), title: text(t.title), type: text(t.type) || 'Other', course: isCourse(t.course) ? t.course : '', date: DATE.test(t.date) ? t.date : '', done: !!t.done };
+    });
+    if (s.elective && !SEM.ELECTIVES.some(function (e) { return e.code === s.elective; })) s.elective = '';
+    return s;
+  }
+
   /* Accept saved or imported data without trusting its shape. */
   function normalise(raw) {
     var base = defaultState();
@@ -71,7 +110,62 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(base.end)) base.end = SEM.SEMESTER.end;
     if (raw.look !== 2) { base.look = 2; base.theme = 'dark'; }
     base.target = Math.min(100, Math.max(1, base.target || 75));
-    return base;
+    return sanitise(base);
+  }
+
+  /* Equal whatever the order of the keys. */
+  function stable(v) {
+    if (Array.isArray(v)) return '[' + v.map(stable).join() + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ':' + stable(v[k]); }).join() + '}';
+    return String(JSON.stringify(v));
+  }
+  /* Theme and timestamps differ between devices without the data differing. */
+  function same(a, b) {
+    var strip = function (s) {
+      var c = Object.assign({}, s, { saved: 0, theme: '', look: 2 });
+      ['tasks', 'extras'].forEach(function (k) { c[k] = s[k].slice().sort(function (x, y) { return x.id < y.id ? -1 : 1; }); });
+      return stable(c);
+    };
+    return strip(a) === strip(b);
+  }
+
+  /* Three-way merge. `base` is what both sides last agreed on: whatever this device
+     changed since then wins, everything else comes from the other side. */
+  function merge(base, local, remote) {
+    base = base ? normalise(base) : defaultState();
+    var pick = function (b, l, r) { return stable(l) !== stable(b) ? l : r; };
+    var maps = function (b, l, r) {
+      var out = {};
+      Object.keys(Object.assign({}, b, l, r)).forEach(function (k) {
+        var v = pick(b[k], l[k], r[k]);
+        if (v !== undefined) out[k] = v;
+      });
+      return out;
+    };
+    var byId = function (list) { var m = {}; list.forEach(function (x) { m[x.id] = x; }); return m; };
+    var out = defaultState();
+    Object.keys(out).forEach(function (k) {
+      if (Array.isArray(out[k])) {
+        var all = maps(byId(base[k]), byId(local[k]), byId(remote[k]));
+        out[k] = Object.keys(all).map(function (id) { return all[id]; });
+      } else if (out[k] && typeof out[k] === 'object') out[k] = maps(base[k], local[k], remote[k]);
+      else out[k] = pick(base[k], local[k], remote[k]);
+    });
+    out.theme = local.theme;
+    out.saved = Math.max(local.saved, remote.saved);
+    out.backedUp = Math.max(local.backedUp, remote.backedUp);
+    return out;
+  }
+
+  /* Marks left on classes that no longer exist, for one date or for all of them. */
+  function orphanMarks(state, date) {
+    var days = {};
+    return Object.keys(state.marks).filter(function (k) {
+      var d = k.split('|')[0];
+      if (date && d !== date) return false;
+      days[d] = days[d] || sessionsOn(state, d);
+      return !days[d].some(function (x) { return x.key === k; });
+    });
   }
 
   function weekdayFor(state, date) {
@@ -89,20 +183,23 @@
     var branch = SEM.BRANCHES[state.branch];
     if (!branch) return [];
     var day = weekdayFor(state, date);
-    var list = day ? branch.week[day].map(function (s) {
+    var list = day ? branch.week[day].filter(function (s) { return !(s[1] === 'OE3' && isOnline(state)); }).map(function (s) {
       return { date: date, period: s[0], course: s[1], len: s[2] || 1, extra: false, key: keyOf(date, s[0], s[1]) };
     }) : [];
     state.extras.forEach(function (x) {
-      if (x.date !== date || branch.courses.indexOf(x.course) < 0) return;
+      if (x.date !== date || branch.courses.indexOf(x.course) < 0 || (x.course === 'OE3' && isOnline(state))) return;
       list.push({ date: date, period: x.period, course: x.course, len: SEM.COURSES[x.course].type === 'Lab' ? 3 : 1, extra: true, key: keyOf(date, 'x' + x.id, x.course), id: x.id });
     });
     return list.sort(function (a, b) { return a.period - b.period; });
   }
 
   /* Courses that have timetable slots, and so attendance. */
-  function timetabled(branch) {
+  function isOnline(state) { var e = state && electiveOf(state); return !!(e && e.online); }
+
+  function timetabled(branch, state) {
     var b = SEM.BRANCHES[branch];
     return b.courses.filter(function (c) {
+      if (c === 'OE3' && isOnline(state)) return false;
       return [1, 2, 3, 4, 5].some(function (d) { return b.week[d].some(function (s) { return s[1] === c; }); });
     });
   }
@@ -154,7 +251,7 @@
     sessionsBetween(state, from, to).forEach(function (x) {
       if (!state.marks[x.key]) missed[x.course] = (missed[x.course] || 0) + units(state, x.course);
     });
-    return timetabled(state.branch).map(function (c) {
+    return timetabled(state.branch, state).map(function (c) {
       var s = stats(state, c), m = missed[c] || 0;
       return { course: c, missed: m, before: s.pct, after: s.held + m ? s.attended / (s.held + m) * 100 : null };
     });
@@ -172,7 +269,7 @@
 
   function roomOf(state, course) {
     var c = SEM.COURSES[course];
-    if (course === 'COI') return 'Online';
+    if (course === 'COI' || (course === 'OE3' && isOnline(state))) return 'Online';
     if (c.type === 'Project') return 'With your supervisor';
     if (course === 'OE3') { var e = electiveOf(state); return e ? e.room : 'Room by elective'; }
     return c.type === 'Lab' ? 'CC-1' : SEM.BRANCHES[state.branch].room;
@@ -183,7 +280,7 @@
   }
 
   function teacherOf(state, course) {
-    if (course === 'OE3') { var e = electiveOf(state); return e ? SEM.FACULTY[e.faculty] : 'Faculty by elective'; }
+    if (course === 'OE3') { var e = electiveOf(state); return !e ? 'Faculty by elective' : e.online ? 'Online course' : SEM.FACULTY[e.faculty]; }
     var t = SEM.BRANCHES[state.branch].teachers[course];
     if (!t) return 'Your project supervisor';
     return t.split(' / ').map(function (x) { return SEM.FACULTY[x]; }).join(' and ');
@@ -214,7 +311,7 @@
 
   return {
     eventsOn: eventsOn, eventsFrom: eventsFrom, breakOn: breakOn,
-    timetabled: timetabled, iso: iso, parse: parse, addDays: addDays, minutes: minutes, defaultState: defaultState, normalise: normalise,
+    timetabled: timetabled, isOnline: isOnline, merge: merge, same: same, orphanMarks: orphanMarks, iso: iso, parse: parse, addDays: addDays, minutes: minutes, defaultState: defaultState, normalise: normalise,
     weekdayFor: weekdayFor, keyOf: keyOf, sessionsOn: sessionsOn, sessionsBetween: sessionsBetween, units: units,
     stats: stats, advice: advice, projection: projection, simulate: simulate, unmarkedBefore: unmarkedBefore,
     timesOf: timesOf, roomOf: roomOf, teacherOf: teacherOf, electiveOf: electiveOf, toICS: toICS
