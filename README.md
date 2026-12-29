@@ -1,0 +1,53 @@
+# Sem Six
+
+Timetable, attendance, syllabus and planner for the 6th semester of B.Tech **CSE** and **AI & ML** at BIT Mesra, Patna Campus (Spring 2027).
+
+**Open it: https://theoneabovell.github.io/bit-patna-sem6-planner/**
+
+![Weekly timetable](docs/week.jpg)
+
+## What it does
+
+- **Today**: the class that is on or coming next, the day at a glance, and one-tap attendance.
+- **Week**: the full timetable with rooms and faculty, printable, with a calendar export that has 10 minute reminders.
+- **Attendance**: percentage per course, how many classes you can miss or must attend, what you need to finish the semester on target, and a "what if I skip these days" check.
+- **Planner**: calendar, assignments and exams, holidays, extra classes and compensatory days.
+- **Courses**: full syllabus with module hours and topic checklists, outcomes, textbooks, marks and notes.
+
+Your data stays in your browser or app. There is no account and no server. Use **Settings → Save backup** to move it between devices.
+
+## Use it as an app
+
+| Device | How |
+| --- | --- |
+| Android (APK) | Download `sem-six.apk` from the [latest release](https://github.com/TheOneAbovELL/bit-patna-sem6-planner/releases/latest) and open it. Android will ask you to allow installs from your browser. |
+| Android, iPhone, iPad | Open the site, then choose **Install app** or **Add to Home Screen**. |
+| Windows, macOS, Linux | Open the site in Chrome or Edge and click the install icon in the address bar. |
+| Fully offline file | Download `sem-six.html` from the release and double-click it. |
+
+Each release of the APK is signed with a fresh debug key. To update it, save a backup, uninstall the old app, install the new one and restore.
+
+## Check before you rely on it
+
+- This is a student project, not an official BIT Mesra product. If the notice board or ERP differs, they are right.
+- The timetable is the one effective from 5 January 2027.
+- The last day of classes (30 April 2027) is an assumption, and only Republic Day is filled in as a holiday. Change both in the app.
+- Open Elective III lists its subjects, faculty and rooms in three parallel rows. The app pairs them in that order.
+- A 3-hour lab counts as 3 classes, and the target is 75%. Both can be changed in Settings.
+- The syllabus books have no information sheet for the Deep Learning Lab or Constitution of India.
+
+## Develop
+
+No dependencies and no build step for the website.
+
+```sh
+python -m http.server 4173        # then open http://localhost:4173
+node --test tests/*.test.js       # calculations and timetable checks
+node scripts/build-single.js      # writes dist/sem-six.html
+```
+
+Timetable and course data are in [`js/data.js`](js/data.js). Pushing a tag such as `v1.0.1` builds the APK and publishes a release.
+
+## Licence
+
+MIT, © Omjee R Giri. Timetable and syllabus content belongs to BIT Mesra.
