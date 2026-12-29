@@ -111,6 +111,11 @@
   function daysBetween(a, b) { return Math.round((L.parse(b) - L.parse(a)) / 86400000); }
   function course(id) { return SEM.COURSES[id]; }
   function moocCode() { var e = L.electiveOf(state); return e && e.courseCode && e.courseCode[state.branch] || 'MOOC'; }
+  /* A branch book can print its own code for a shared course. */
+  function codeOf(id) {
+    if (id === 'OE3') return L.isOnline(state) ? moocCode() : 'Elective';
+    return L.codeOf(state, id);
+  }
   function title(id) { return id === 'OE3' && state.elective ? 'Open Elective III: ' + state.elective : course(id).title; }
   function short(id) { return id === 'OE3' && state.elective ? state.elective : course(id).short; }
   function branch() { return SEM.BRANCHES[state.branch]; }
@@ -136,7 +141,26 @@
   }
   function classCourses() { return L.timetabled(state.branch, state); }
   function hasClasses(c) { return classCourses().indexOf(c) >= 0; }
-  function weekSlots(d) { return branch().week[d].filter(function (s) { return s[1] !== 'OE3' || !L.isOnline(state); }); }
+  function weekSlots(d) { return L.weekSlots(state, d); }
+  /* Selects for the elective and lab group a branch asks for, shown only for the picked branch. */
+  function choiceFields(picked) {
+    return Object.keys(SEM.BRANCHES).filter(function (b) { return SEM.BRANCHES[b].choices; }).map(function (b) {
+      return '<div class="branch-choices" data-for="' + b + '"' + (b === picked ? '' : ' hidden') + '>' + SEM.BRANCHES[b].choices.map(function (c) {
+        return '<label>' + c.label + '<select name="choice-' + c.key + '"><option value="">Not chosen</option>' + c.options.map(function (o) {
+          return '<option value="' + o[0] + '"' + (state.choices[c.key] === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+        }).join('') + '</select></label>';
+      }).join('') + '</div>';
+    }).join('');
+  }
+  function choicesFrom(f) {
+    var out = {};
+    ((SEM.BRANCHES[f.get('branch')] || {}).choices || []).forEach(function (c) { var v = f.get('choice-' + c.key); if (v) out[c.key] = v; });
+    return out;
+  }
+  function choiceNotice() {
+    var missing = L.missingChoices(state);
+    return missing.length ? '<p class="notice">Choose your ' + missing.map(function (c) { return c.label.toLowerCase(); }).join(' and ') + ' in <a href="#settings">Settings</a>. Those classes stay off your timetable until you do.</p>' : '';
+  }
   function ring(value, status) {
     return '<span class="ring-wrap"><svg class="ring ' + status + '" viewBox="0 0 100 100" aria-hidden="true" style="--p:' + (value || 0) + '"><circle class="track" cx="50" cy="50" r="44" pathLength="100"/><circle class="value" cx="50" cy="50" r="44" pathLength="100"/></svg><b>' + (value == null ? '–' : Math.round(value) + '%') + '</b></span>';
   }
@@ -192,7 +216,7 @@
     return '<li class="class ' + cls(x.course) + (opts.now === x.key ? ' is-now' : '') + '">' +
       '<div class="when"><b>' + t.start + '</b><span>' + t.end + '</span></div>' +
       '<div class="what"><a href="#course/' + x.course + '">' + esc(title(x.course)) + '</a>' +
-      '<p>' + (x.course === 'OE3' && !state.elective ? '<a href="#settings">Choose your elective</a> to see room and faculty' : esc(L.roomOf(state, x.course)) + ', ' + esc(L.teacherOf(state, x.course))) + (x.extra ? ' (extra class)' : '') + '</p>' +
+      '<p>' + (x.course === 'OE3' && !state.elective ? '<a href="#settings">Choose your elective</a> to see room and faculty' : esc(L.roomOf(state, x.course, x.period)) + ', ' + esc(L.teacherOf(state, x.course))) + (x.extra ? ' (extra class)' : '') + '</p>' +
       (opts.mark ? markButtons(x) : '') +
       (x.extra ? '<button type="button" class="link" data-act="remove-extra" data-id="' + esc(x.id) + '">Remove extra class</button>' : '') +
       '</div></li>';
@@ -288,7 +312,7 @@
 
     var coming = L.eventsFrom(today()).filter(function (e) { return e.type === 'exam' || e.name === 'Last day of classes' || e.from === state.start; }).slice(0, 3);
     return (keeps ? '' : NOT_KEEPING) + '<header class="hero"><p class="date">' + nice(today(), true) + (state.name ? ', ' + esc(state.name) : '') + '</p>' +
-      '<h1>' + esc(headline) + '</h1><p>' + esc(sub) + '</p>' + (current ? '<div class="progress" aria-hidden="true"><i style="width:' + done + '%"></i></div>' : '') + '</header>' +
+      '<h1>' + esc(headline) + '</h1><p>' + esc(sub) + '</p>' + (current ? '<div class="progress" aria-hidden="true"><i style="width:' + done + '%"></i></div>' : '') + '</header>' + choiceNotice() +
       rail(date) +
       '<div class="today-grid"><div>' +
       '<section><div class="section-head"><h2>' + (preview ? nice(date, true) : 'Today’s classes') + '</h2>' + (preview ? '' : markDayButton(date)) + '</div>' + classList(date, { mark: !preview, now: current && current.key }) + '</section>' +
@@ -312,7 +336,7 @@
     var cell = function (s, d) {
       var c = s[1], t = L.timesOf({ period: s[0], len: s[2] || 1 });
       var on = d === todayDay && today() >= state.start && today() <= state.end && nowMins >= L.minutes(t.start) && nowMins < L.minutes(t.end);
-      return '<a class="block ' + cls(c) + (on ? ' is-now' : '') + '" href="#course/' + c + '"><b>' + esc(short(c)) + '</b><span>' + esc(L.roomOf(state, c)) + '</span></a>';
+      return '<a class="block ' + cls(c) + (on ? ' is-now' : '') + '" href="#course/' + c + '"><b>' + esc(short(c)) + '</b><span>' + esc(L.roomOf(state, c, s[0])) + '</span></a>';
     };
     var grid = '<div class="grid-wrap"><table class="grid"><thead><tr><th scope="col">Day</th>' + SEM.PERIODS.map(function (p) {
       return (p.n === 5 ? '<th scope="col" class="lunch-col">Lunch</th>' : '') + '<th scope="col">' + p.start + '<small>' + p.end + '</small></th>';
@@ -334,7 +358,7 @@
       return classRow({ period: s[0], course: s[1], len: s[2] || 1, key: '' }, {});
     }).join('') + '</ul></div>';
 
-    return '<header class="page"><h1>Weekly timetable</h1><p>' + esc(branch().name) + ', lectures in ' + branch().room + ', labs in CC-1. Effective from 5 January 2027.</p></header>' +
+    return '<header class="page"><h1>Weekly timetable</h1><p>' + esc(branch().name) + ', lectures in ' + branch().room + (branch().labRoom ? '' : ', labs in CC-1') + '. Effective from 5 January 2027.</p></header>' + choiceNotice() +
       '<div class="toolbar"><button type="button" data-act="ics">Add classes to my calendar</button>' +
       (window.AndroidApp ? '' : '<button type="button" data-act="print">Print</button>') + '</div>' + grid + daily;
   }
@@ -368,7 +392,7 @@
       }).join('') + '</tbody></table>' : '<p class="empty">No unmarked classes in those dates.</p>';
     }
 
-    return '<header class="page"><h1>Attendance</h1><p class="muted">Target ' + state.target + '% in each course. + under Attended if you went, under Held if you missed it.</p></header>' + summaryCard() +
+    return '<header class="page"><h1>Attendance</h1><p class="muted">Target ' + state.target + '% in each course. + under Attended if you went, under Held if you missed it.</p></header>' + choiceNotice() + '<div class="toolbar"><button type="button" data-act="report">Download attendance report</button></div>' + summaryCard() +
       '<ul class="att-list">' + rows + '</ul>' +
       '<section><h2>Check before you skip</h2><form data-form="skip" class="inline"><label>From<input type="date" name="from" required value="' + ui.skipFrom + '" min="' + state.start + '" max="' + state.end + '"></label>' +
       '<label>To<input type="date" name="to" value="' + ui.skipTo + '" min="' + state.start + '" max="' + state.end + '"></label><button>Show effect</button></form>' + sim + '</section>';
@@ -384,7 +408,7 @@
   }
 
   function courseOptions(selected, blank) {
-    return (blank ? '<option value="">' + blank + '</option>' : '') + branch().courses.filter(function (c) { return blank || hasClasses(c); }).map(function (c) {
+    return (blank ? '<option value="">' + blank + '</option>' : '') + L.coursesOf(state).filter(function (c) { return blank || hasClasses(c) || (course(c).type !== 'Project' && !(c === 'OE3' && L.isOnline(state))); }).map(function (c) {
       return '<option value="' + c + '"' + (c === selected ? ' selected' : '') + '>' + esc(short(c)) + '</option>';
     }).join('');
   }
@@ -449,14 +473,14 @@
   function moduleDone(c, i) {
     return course(c).modules[i].topics.filter(function (t, j) { return state.topics[c + '.' + i + '.' + j]; }).length;
   }
-  function moduleSize(m) { return m.hours ? m.hours + ' hours' : m.labs + ' labs'; }
+  function moduleSize(m) { return m.hours ? m.hours + ' hours' : m.labs ? plural(m.labs, 'experiment') : plural(m.topics.length, 'topic'); }
 
   var searchText = '';
   function searchResults(q) {
     q = q.trim().toLowerCase();
     if (q.length < 2) return '';
     var hits = [];
-    branch().courses.forEach(function (c) {
+    L.coursesOf(state).forEach(function (c) {
       course(c).modules.forEach(function (m, i) {
         var topic = m.topics.filter(function (t) { return t.toLowerCase().indexOf(q) >= 0; })[0];
         var text = (SYLLABUS[c] || [])[i] || '';
@@ -468,14 +492,14 @@
   }
 
   function viewCourses() {
-    var credits = branch().courses.reduce(function (n, c) { return n + course(c).credits; }, 0);
+    var credits = L.coursesOf(state).reduce(function (n, c) { return n + course(c).credits; }, 0);
     var searching = searchText.trim().length > 1;
-    return '<header class="page"><h1>Courses</h1><p class="muted">' + branch().courses.length + ' courses, ' + credits + ' credits this semester. <a href="#faculty">Faculty list</a></p></header>' +
+    return '<header class="page"><h1>Courses</h1><p class="muted">' + L.coursesOf(state).length + ' courses, ' + credits + ' credits this semester. <a href="#faculty">Faculty list</a></p></header>' + choiceNotice() + '' +
       '<input id="syl-search" class="search" type="search" placeholder="Search all syllabus topics" aria-label="Search all syllabus topics" value="' + esc(searchText) + '"><div id="syl-results" aria-live="polite">' + searchResults(searchText) + '</div>' +
       '<ul class="course-list" id="course-cards"' + (searching ? ' hidden' : '') + '>' +
-      branch().courses.map(function (c) {
+      L.coursesOf(state).map(function (c) {
         var k = course(c), p = topicProgress(c);
-        return '<li class="' + cls(c) + '"><a href="#course/' + c + '"><span class="code">' + (c !== 'OE3' ? k.code : L.isOnline(state) ? moocCode() : 'Elective') + '</span><h2>' + esc(title(c)) + '</h2><p>' + esc(L.teacherOf(state, c)) + '</p><p class="muted">' + k.credits + ' credits, ' + k.category.toLowerCase() + '</p>' +
+        return '<li class="' + cls(c) + '"><a href="#course/' + c + '"><span class="code">' + codeOf(c) + '</span><h2>' + esc(title(c)) + '</h2><p>' + esc(L.teacherOf(state, c)) + '</p><p class="muted">' + k.credits + ' credits, ' + k.category.toLowerCase() + '</p>' +
           (p.total ? '<div class="bar" aria-hidden="true"><i style="width:' + (p.done / p.total * 100) + '%"></i></div><p class="muted">' + p.done + ' of ' + p.total + ' topics covered</p>' : '') + '</a></li>';
       }).join('') + '</ul>';
   }
@@ -530,12 +554,19 @@
       '<div class="pager">' + (i > 0 ? link(i - 1, 'Module ' + i) : '') + (i < k.modules.length - 1 ? link(i + 1, 'Module ' + (i + 2)) : '') + '</div>';
   }
 
+  function goalList(k, scores) {
+    var n = L.marksNeeded(k.evaluation, scores, [50, 60, 70, 80, 90]);
+    if (!n.left) return '';
+    return '<h2>Still needed</h2><p class="muted">From the ' + n.left + ' marks not entered yet.</p><ul class="plain">' + n.rows.map(function (r) {
+      return '<li>To finish on ' + r.target + ': ' + (!r.possible ? 'out of reach' : r.need ? r.need + ' of ' + n.left : 'already there') + '</li>';
+    }).join('') + '</ul>';
+  }
   function courseMarks(c) {
     var k = course(c), scores = state.scores[c] || {}, got = 0, outOf = 0;
     k.evaluation.forEach(function (e, i) { if (scores[i] !== undefined && scores[i] !== '') { got += Number(scores[i]); outOf += e.max; } });
     return '<form data-form="scores" data-course="' + c + '"><table class="scores"><tbody>' + k.evaluation.map(function (e, i) {
       return '<tr><td><label for="s' + i + '">' + esc(e.name) + '</label></td><td><input id="s' + i + '" name="' + i + '" type="number" step="0.5" min="0" max="' + e.max + '" value="' + esc(scores[i] === undefined ? '' : scores[i]) + '"></td><td>/ ' + e.max + '</td></tr>';
-    }).join('') + '</tbody></table><button>Save marks</button>' + (outOf ? '<p>' + got + ' out of ' + outOf + ' so far.</p>' : '') + '</form>';
+    }).join('') + '</tbody></table><button>Save marks</button>' + (outOf ? '<p>' + got + ' out of ' + outOf + ' so far.</p>' : '') + '</form>' + (outOf ? goalList(k, scores) : '');
   }
 
   function viewCourse(c, sub) {
@@ -558,7 +589,7 @@
       : courseOverview(c);
 
     return '<p class="back"><a href="#courses">All courses</a></p><header class="page course-head ' + cls(c) + '"><h1>' + esc(title(c)) + '</h1>' +
-      '<p>' + (c === 'OE3' && L.isOnline(state) ? moocCode() : k.code) + ', ' + k.type.toLowerCase() + ', ' + k.credits + ' credits, ' + k.category.toLowerCase() + '</p></header>' +
+      '<p>' + codeOf(c) + ', ' + k.type.toLowerCase() + ', ' + k.credits + ' credits, ' + k.category.toLowerCase() + '</p></header>' +
       '<div class="' + cls(c) + '"><div class="tabs" role="navigation" aria-label="Course sections">' + tabs.map(function (t) {
         return '<a href="#course/' + c + (t[0] ? '/' + t[0] : '') + '"' + (t[0] === tab ? ' aria-current="page"' : '') + '>' + t[1] + '</a>';
       }).join('') + '</div>' + body + '</div>';
@@ -631,12 +662,12 @@
       accountCard() +
       '<details class="panel" data-id="set-main" open><summary>Branch and semester</summary><form data-form="settings" class="settings">' +
       '<label>Your name<input name="name" maxlength="40" value="' + esc(state.name) + '"></label>' +
-      '<label>Branch<select name="branch">' + opt('CSE', 'CSE', state.branch) + opt('AIML', 'AI and ML', state.branch) + '</select></label>' +
+      '<label>Branch<select name="branch">' + Object.keys(SEM.BRANCHES).map(function (b) { return opt(b, SEM.BRANCHES[b].label, state.branch); }).join('') + '</select></label>' + choiceFields(state.branch) +
       '<label>Open Elective III<select name="elective">' + opt('', 'Not chosen', state.elective) + SEM.ELECTIVES.map(function (e) { return opt(e.code, e.code + ' (' + (e.online ? 'online course' : SEM.FACULTY[e.faculty] + ', ' + e.room) + ')', state.elective); }).join('') + '</select></label>' +
       '<label>First day of classes<input type="date" name="start" required value="' + state.start + '"></label>' +
       '<label>Last day of classes<input type="date" name="end" required value="' + state.end + '"></label>' +
       '<label>Attendance target (%)<input type="number" name="target" min="1" max="100" required value="' + state.target + '"></label>' +
-      '<label>A 3-hour lab counts as<select name="labCount">' + opt('periods', '3 classes', state.labCount) + opt('sessions', '1 class', state.labCount) + '</select></label>' +
+      '<label>A lab session counts as<select name="labCount">' + opt('periods', 'One class per period', state.labCount) + opt('sessions', '1 class', state.labCount) + '</select></label>' +
       '<label>Appearance<select name="theme">' + opt('auto', 'Match device', state.theme) + opt('light', 'Light', state.theme) + opt('dark', 'Dark', state.theme) + '</select></label>' +
       '<button class="primary">Save settings</button></form></details>' +
       '<details class="panel" data-id="set-holidays"><summary>Holidays applied to your timetable</summary><p class="muted">Filled in from the institute holiday list. Remove or add days if a notice changes them; add from the Planner.</p>' +
@@ -713,7 +744,7 @@
       '<form data-form="setup"><label>Your name (optional)<input name="name" maxlength="40" autocomplete="given-name"></label>' +
       '<fieldset><legend>Choose your branch</legend>' + Object.keys(SEM.BRANCHES).map(function (b) {
         return '<label class="choice"><input type="radio" name="branch" value="' + b + '" required><span><b>' + b + '</b>' + SEM.BRANCHES[b].name + '</span></label>';
-      }).join('') + '</fieldset><label>Open Elective III (you can choose later)<select name="elective"><option value="">Not decided</option>' + SEM.ELECTIVES.map(function (e) { return '<option value="' + e.code + '">' + e.code + ' (' + (e.online ? 'online course' : SEM.FACULTY[e.faculty]) + ')</option>'; }).join('') + '</select></label><button class="primary">Open my timetable</button></form>' +
+      }).join('') + '</fieldset>' + choiceFields('') + '<label>Open Elective III (you can choose later)<select name="elective"><option value="">Not decided</option>' + SEM.ELECTIVES.map(function (e) { return '<option value="' + e.code + '">' + e.code + ' (' + (e.online ? 'online course' : SEM.FACULTY[e.faculty]) + ')</option>'; }).join('') + '</select></label><button class="primary">Open my timetable</button></form>' +
       (cloud.enabled ? '<p><a href="#account">I already have an account</a></p>' : '') +
       '<p class="muted">Your data stays on this device' + (cloud.enabled ? ' unless you make an account' : '') + '.</p></div>';
   }
@@ -881,6 +912,10 @@
     calendar: function (el) { ui.calendar = el.dataset.v; render(); },
     weekday: function (el) { ui.weekDay = Number(el.dataset.v); render(); },
     print: function () { window.print(); },
+    report: function () {
+      download('sem6-attendance-' + today() + '.csv', 'text/csv', '\ufeff' + L.reportCSV(state, today()));
+      toast('Attendance report saved.');
+    },
     ics: function () {
       var stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
       download('sem6-' + state.branch.toLowerCase() + '.ics', 'text/calendar', L.toICS(state, stamp));
@@ -930,7 +965,7 @@
       });
       return false;
     },
-    setup: function (f) { setTimeout(refreshStorageInfo, 500); state.branch = f.get('branch'); state.name = f.get('name').trim(); state.elective = f.get('elective'); location.hash = 'today'; },
+    setup: function (f) { setTimeout(refreshStorageInfo, 500); state.branch = f.get('branch'); state.name = f.get('name').trim(); state.elective = f.get('elective'); state.choices = choicesFrom(f); location.hash = 'today'; },
     opening: function (f, el) {
       var held = Math.max(0, parseInt(f.get('held'), 10) || 0), att = Math.max(0, parseInt(f.get('attended'), 10) || 0);
       if (att > held) { toast('Attended cannot be more than held.'); return false; }
@@ -987,10 +1022,14 @@
     },
     settings: function (f) {
       if (f.get('end') < f.get('start')) { toast('The last day must be after the first day.'); return false; }
-      var branchChanged = f.get('branch') !== state.branch, electiveChanged = f.get('elective') !== state.elective;
+      var choices = choicesFrom(f);
+      /* Choices made for another branch are kept. */
+      if (!(SEM.BRANCHES[f.get('branch')] || {}).choices) choices = state.choices;
+      var branchChanged = f.get('branch') !== state.branch, electiveChanged = f.get('elective') !== state.elective || L.stable(choices) !== L.stable(state.choices);
       var apply = function () {
         ['name', 'branch', 'elective', 'start', 'end', 'labCount', 'theme'].forEach(function (k) { state[k] = String(f.get(k)).trim(); });
         state.target = Number(f.get('target'));
+        state.choices = choices;
         ui.selected = ui.month = null;
         shownRoute = null;
       };
@@ -1035,6 +1074,7 @@
     if (forms[el.dataset.form](new FormData(el), el) !== false) commit();
   });
   document.addEventListener('change', function (e) {
+    if (e.target.name === 'branch') e.target.form.querySelectorAll('.branch-choices').forEach(function (box) { box.hidden = box.dataset.for !== e.target.value; });
     var el = e.target.closest('[data-change]');
     if (el) changes[el.dataset.change](el);
   });

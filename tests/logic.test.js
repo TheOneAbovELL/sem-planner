@@ -5,6 +5,9 @@ const L = require('../js/logic.js');
 
 const state = (over) => Object.assign(L.defaultState(), { branch: 'CSE' }, over);
 
+/* Every combination of the electives and lab groups a branch asks for. */
+const picks = (name) => (SEM.BRANCHES[name].choices || []).reduce((all, c) => all.flatMap((p) => c.options.map(([v]) => Object.assign({ [c.key]: v }, p))), [{}]);
+
 test('weekly class counts match the printed timetable', () => {
   const count = (branch) => {
     const n = {};
@@ -13,18 +16,38 @@ test('weekly class counts match the printed timetable', () => {
   };
   assert.deepStrictEqual(count('CSE'), { MLL: 1, COI: 2, ML: 3, WSN: 3, CG: 3, ICS: 3, OE3: 3, CGL: 1, EMB: 1 });
   assert.deepStrictEqual(count('AIML'), { DL: 3, SML: 3, COI: 2, EMB: 1, ICS: 3, OE3: 3, EC: 3, DLL: 1, ECL: 1 });
+  assert.deepStrictEqual(count('EEE'), { MLE: 3, ED: 3, COI: 2, PSA: 3, EW: 1, ACT: 3, OE3: 3, COMM: 1, ACL: 1 });
+  assert.deepStrictEqual(count('ME'), { RE: 4, AE: 4, CAD: 2, PPE: 3, HPC: 3, OE3: 3, CADL: 1, AEL: 1, RAL: 1 });
+  assert.deepStrictEqual(count('CE'), { SD2: 4, SWM: 3, SD: 3, HAE: 3, GEL: 1, OE3: 3, TEL: 1, SEL: 1, CAAD: 2 });
+});
+
+test('each ECE elective and lab group gives the printed week', () => {
+  for (const pe of ['FOC', 'WC', 'EM']) {
+    for (const group of ['G1', 'G2']) {
+      const s = state({ branch: 'ECE', choices: { pe, group } });
+      const n = {};
+      [1, 2, 3, 4, 5].forEach((d) => L.weekSlots(s, d).forEach(([, c]) => { n[c] = (n[c] || 0) + 1; }));
+      assert.deepStrictEqual(n, { CSY: 4, DSP: 4, COI: 2, DSPL: 1, ESL: 1, ESY: 3, [pe]: 3, OE3: 3, COMM: 1, [pe + 'L']: 1 }, pe + group);
+    }
+  }
+  const lab = (group, day) => L.weekSlots(state({ branch: 'ECE', choices: { pe: 'EM', group } }), day).find((x) => x[0] === 6)[1];
+  assert.deepStrictEqual([lab('G1', 1), lab('G2', 1), lab('G1', 5), lab('G2', 5)], ['ESL', 'DSPL', 'DSPL', 'ESL']);
+  assert.strictEqual(L.missingChoices(state({ branch: 'ECE' })).length, 2);
 });
 
 test('no two classes overlap and every course has a teacher', () => {
   for (const [name, b] of Object.entries(SEM.BRANCHES)) {
-    for (const day of Object.values(b.week)) {
-      const used = new Set();
-      for (const [p, c, len = 1] of day) {
-        assert.ok(b.courses.includes(c), name + ' ' + c);
-        for (let i = p; i < p + len; i++) { assert.ok(!used.has(i), name + ' overlap at ' + i); used.add(i); }
+    for (const choices of picks(name)) {
+      const s = state({ branch: name, choices });
+      for (const day of [1, 2, 3, 4, 5]) {
+        const used = new Set();
+        for (const [p, c, len = 1] of L.weekSlots(s, day)) {
+          assert.ok(b.courses.includes(c), name + ' ' + c);
+          for (let i = p; i < p + len; i++) { assert.ok(!used.has(i), name + ' overlap at ' + i); used.add(i); }
+        }
       }
+      L.timetabled(name, s).filter((c) => c !== 'OE3').forEach((c) => b.teachers[c].split(' / ').forEach((t) => assert.ok(SEM.FACULTY[t], name + ' ' + c)));
     }
-    L.timetabled(name).filter((c) => c !== 'OE3').forEach((c) => b.teachers[c].split(' / ').forEach((t) => assert.ok(SEM.FACULTY[t], t)));
   }
 });
 
@@ -99,10 +122,55 @@ test('a chosen timetable day overrides an exam break', () => {
 });
 
 test('credits match the official course structure and the project has no attendance', () => {
-  for (const [name, b] of Object.entries(SEM.BRANCHES)) {
-    assert.strictEqual(b.courses.reduce((n, c) => n + SEM.COURSES[c].credits, 0), 21.5, name);
-    assert.ok(!L.timetabled(name).some((c) => SEM.COURSES[c].type === 'Project'));
+  const credits = { CSE: 21.5, AIML: 21.5, ECE: 23.5, EEE: 22.5, ME: 25, CE: 23 };
+  assert.deepStrictEqual(Object.keys(SEM.BRANCHES), Object.keys(credits));
+  for (const name of Object.keys(SEM.BRANCHES)) {
+    for (const choices of picks(name)) {
+      const s = state({ branch: name, choices });
+      assert.strictEqual(L.coursesOf(s).reduce((n, c) => n + SEM.COURSES[c].credits, 0), credits[name], name);
+      assert.ok(!L.timetabled(name, s).some((c) => SEM.COURSES[c].type === 'Project'));
+    }
   }
+});
+
+test('a lab counts the periods it runs for', () => {
+  const me = state({ branch: 'ME', marks: { '2027-01-06|6|CADL': 'P', '2027-01-07|5|AEL': 'P' } });
+  assert.strictEqual(L.stats(me, 'CADL').held, 2);
+  assert.strictEqual(L.stats(me, 'AEL').held, 3);
+  const ce = state({ branch: 'CE', marks: { '2027-01-08|2|CAAD': 'P', '2027-01-08|5|CAAD': 'A' } });
+  assert.deepStrictEqual(L.stats(ce, 'CAAD'), { attended: 1, held: 4, pct: 25 });
+  assert.strictEqual(L.roomOf(ce, 'CAAD', 2), 'LH-18');
+  assert.strictEqual(L.roomOf(ce, 'CAAD', 5), 'Lab (room not printed)');
+  assert.strictEqual(L.roomOf(state({ branch: 'ECE' }), 'WC'), 'LH-5');
+});
+
+test('an unscheduled lab takes attendance once a class is added', () => {
+  const s = state({ branch: 'EEE' });
+  assert.ok(!L.timetabled('EEE', s).includes('PEL'));
+  s.extras.push({ id: 'x', date: '2027-01-09', course: 'PEL', period: 1 });
+  assert.ok(L.timetabled('EEE', s).includes('PEL'));
+  assert.strictEqual(L.sessionsOn(s, '2027-01-09')[0].len, 2);
+});
+
+test('marks still needed come from the parts not entered', () => {
+  const n = L.marksNeeded(SEM.COURSES.ML.evaluation, { 0: 20, 1: '8' }, [50, 90]);
+  assert.strictEqual(n.got, 28);
+  assert.strictEqual(n.left, 65);
+  assert.deepStrictEqual(n.rows, [{ target: 50, need: 22, possible: true }, { target: 90, need: 62, possible: true }]);
+  assert.strictEqual(L.marksNeeded(SEM.COURSES.ML.evaluation, { 4: 0 }, [60]).rows[0].possible, false);
+});
+
+test('the attendance report lists every course and cannot run spreadsheet formulas', () => {
+  const s = state({ branch: 'ECE', name: '=HYPERLINK("x")', marks: { '2027-01-05|3|CSY': 'P' } });
+  const rows = L.reportCSV(s, '2027-01-05').split('\r\n');
+  assert.strictEqual(rows[0], 'Name,"\'=HYPERLINK(""x"")"');
+  assert.ok(rows.includes('EC24353,Control Systems,1,1,100.0'));
+  assert.ok(rows.some((r) => r.startsWith('MT24204,Constitution of India,0,0,')));
+});
+
+test('saved elective and lab group choices are checked', () => {
+  assert.deepStrictEqual(L.normalise({ branch: 'ECE', choices: { pe: 'WC', group: 'G9', junk: 'x' } }).choices, { pe: 'WC' });
+  assert.deepStrictEqual(L.normalise({ branch: 'CSE' }).choices, {});
 });
 
 test('dark is the default, and a theme chosen in this version is kept', () => {

@@ -44,6 +44,7 @@
       theme: 'dark',
       look: 2,
       elective: '',
+      choices: {},
       holidays: officialHolidays(),
       follows: {},
       marks: {},
@@ -91,8 +92,56 @@
     s.tasks = s.tasks.map(function (t, i) {
       return { id: String(t.id || 't' + i), title: text(t.title), type: text(t.type) || 'Other', course: isCourse(t.course) ? t.course : '', date: DATE.test(t.date) ? t.date : '', done: !!t.done };
     });
+    s.choices = clean(s.choices, function (k) { return choiceList().some(function (c) { return c.key === k; }); }, function (v) { return text(v) || undefined; });
+    Object.keys(s.choices).forEach(function (k) {
+      if (!choiceList().some(function (c) { return c.key === k && c.options.some(function (o) { return o[0] === s.choices[k]; }); })) delete s.choices[k];
+    });
     if (s.elective && !SEM.ELECTIVES.some(function (e) { return e.code === s.elective; })) s.elective = '';
     return s;
+  }
+
+  /* Elective and lab group choices that a branch asks for. */
+  function choiceList() {
+    return Object.keys(SEM.BRANCHES).reduce(function (all, b) { return all.concat(SEM.BRANCHES[b].choices || []); }, []);
+  }
+
+  function fits(state, cond) {
+    return !cond || Object.keys(cond).every(function (k) { return ((state && state.choices) || {})[k] === cond[k]; });
+  }
+
+  function missingChoices(state) {
+    var b = SEM.BRANCHES[state.branch];
+    return ((b && b.choices) || []).filter(function (c) { return !state.choices[c.key]; });
+  }
+
+  /* The courses this student takes: a branch also lists the electives not chosen. */
+  function coursesOf(state, branch) {
+    var b = SEM.BRANCHES[branch || state.branch];
+    return b.courses.filter(function (c) { return !state || fits(state, (b.only || {})[c]); });
+  }
+
+  /* One weekday's timetable slots, without the ones that are not this student's. */
+  function weekSlots(state, day, branch) {
+    var b = SEM.BRANCHES[branch || state.branch];
+    return b.week[day].filter(function (s) {
+      if (!state) return true;
+      if (s[1] === 'OE3' && isOnline(state)) return false;
+      return fits(state, (b.only || {})[s[1]]) && fits(state, s[3]);
+    });
+  }
+
+  /* How many periods a class of a course runs for. */
+  function lengthOf(branch, course, period) {
+    var b = SEM.BRANCHES[branch], at = 0, longest = 0;
+    if (b) [1, 2, 3, 4, 5].forEach(function (d) {
+      b.week[d].forEach(function (s) {
+        if (s[1] !== course) return;
+        longest = Math.max(longest, s[2] || 1);
+        if (s[0] === Number(period)) at = s[2] || 1;
+      });
+    });
+    var c = SEM.COURSES[course];
+    return at || longest || c.periods || (c.type === 'Lab' ? 3 : 1);
   }
 
   /* Accept saved or imported data without trusting its shape. */
@@ -184,12 +233,12 @@
     var branch = SEM.BRANCHES[state.branch];
     if (!branch) return [];
     var day = weekdayFor(state, date);
-    var list = day ? branch.week[day].filter(function (s) { return !(s[1] === 'OE3' && isOnline(state)); }).map(function (s) {
+    var list = day ? weekSlots(state, day).map(function (s) {
       return { date: date, period: s[0], course: s[1], len: s[2] || 1, extra: false, key: keyOf(date, s[0], s[1]) };
     }) : [];
     state.extras.forEach(function (x) {
-      if (x.date !== date || branch.courses.indexOf(x.course) < 0 || (x.course === 'OE3' && isOnline(state))) return;
-      list.push({ date: date, period: x.period, course: x.course, len: SEM.COURSES[x.course].type === 'Lab' ? 3 : 1, extra: true, key: keyOf(date, 'x' + x.id, x.course), id: x.id });
+      if (x.date !== date || coursesOf(state).indexOf(x.course) < 0 || (x.course === 'OE3' && isOnline(state))) return;
+      list.push({ date: date, period: x.period, course: x.course, len: lengthOf(state.branch, x.course), extra: true, key: keyOf(date, 'x' + x.id, x.course), id: x.id });
     });
     return list.sort(function (a, b) { return a.period - b.period; });
   }
@@ -198,24 +247,25 @@
   function isOnline(state) { var e = state && electiveOf(state); return !!(e && e.online); }
 
   function timetabled(branch, state) {
-    var b = SEM.BRANCHES[branch];
-    return b.courses.filter(function (c) {
+    return coursesOf(state, branch).filter(function (c) {
       if (c === 'OE3' && isOnline(state)) return false;
-      return [1, 2, 3, 4, 5].some(function (d) { return b.week[d].some(function (s) { return s[1] === c; }); });
+      if (state && state.extras.some(function (x) { return x.course === c; })) return true;
+      return [1, 2, 3, 4, 5].some(function (d) { return weekSlots(state, d, branch).some(function (s) { return s[1] === c; }); });
     });
   }
 
-  function units(state, course) {
-    return SEM.COURSES[course].type === 'Lab' && state.labCount === 'periods' ? 3 : 1;
+  /* Classes one session counts as: a lab counts its periods unless set to count once. */
+  function units(state, course, period) {
+    return SEM.COURSES[course].type === 'Lab' && state.labCount === 'periods' ? lengthOf(state.branch, course, period) : 1;
   }
 
   function stats(state, course) {
     var o = state.opening[course] || {};
     var held = Number(o.held) || 0, attended = Math.min(Number(o.attended) || 0, held);
-    var u = units(state, course);
     Object.keys(state.marks).forEach(function (k) {
-      if (k.split('|')[2] !== course) return;
-      var m = state.marks[k];
+      var p = k.split('|');
+      if (p[2] !== course) return;
+      var m = state.marks[k], u = units(state, course, p[1]);
       if (m === 'P') { held += u; attended += u; }
       else if (m === 'A') held += u;
     });
@@ -238,9 +288,9 @@
 
   /* Can the target still be met by the end of the semester? */
   function projection(state, course, today) {
-    var s = stats(state, course), u = units(state, course), left = 0;
+    var s = stats(state, course), left = 0;
     sessionsBetween(state, today, state.end).forEach(function (x) {
-      if (x.course === course && !state.marks[x.key]) left += u;
+      if (x.course === course && !state.marks[x.key]) left += units(state, course, x.period);
     });
     var must = Math.max(0, Math.ceil(state.target / 100 * (s.held + left) - s.attended - 1e-9));
     return { left: left, must: must, possible: must <= left, spare: Math.max(0, left - must) };
@@ -250,7 +300,7 @@
   function simulate(state, from, to) {
     var missed = {};
     sessionsBetween(state, from, to).forEach(function (x) {
-      if (!state.marks[x.key]) missed[x.course] = (missed[x.course] || 0) + units(state, x.course);
+      if (!state.marks[x.key]) missed[x.course] = (missed[x.course] || 0) + units(state, x.course, x.period);
     });
     return timetabled(state.branch, state).map(function (c) {
       var s = stats(state, c), m = missed[c] || 0;
@@ -268,12 +318,16 @@
     return { start: first.start, end: last.end };
   }
 
-  function roomOf(state, course) {
+  function roomOf(state, course, period) {
     var c = SEM.COURSES[course];
     if (course === 'COI' || (course === 'OE3' && isOnline(state))) return 'Online';
     if (c.type === 'Project') return 'With your supervisor';
     if (course === 'OE3') { var e = electiveOf(state); return e ? e.room : 'Room by elective'; }
-    return c.type === 'Lab' ? 'CC-1' : SEM.BRANCHES[state.branch].room;
+    var b = SEM.BRANCHES[state.branch];
+    if (b.rooms && b.rooms[course]) return b.rooms[course];
+    /* A single-period class of a lab course is its lecture. */
+    if (c.type !== 'Lab' || (period && lengthOf(state.branch, course, period) === 1)) return b.room;
+    return b.labRoom || 'CC-1';
   }
 
   function electiveOf(state) {
@@ -283,21 +337,59 @@
   function teacherOf(state, course) {
     if (course === 'OE3') { var e = electiveOf(state); return !e ? 'Faculty by elective' : e.online ? 'Online course' : SEM.FACULTY[e.faculty]; }
     var t = SEM.BRANCHES[state.branch].teachers[course];
-    if (!t) return 'Your project supervisor';
+    if (!t) return SEM.COURSES[course].type === 'Project' ? 'Your project supervisor' : 'Not printed';
     return t.split(' / ').map(function (x) { return SEM.FACULTY[x]; }).join(' and ');
   }
 
   function icsText(s) { return String(s).replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\r?\n/g, '\\n'); }
 
   /* Calendar file with one event per class, so holidays and compensatory days are respected. */
+  /* What is still needed from the parts of a course not yet marked, to end on each total out of 100. */
+  function marksNeeded(evaluation, scores, targets) {
+    var got = 0, left = 0;
+    evaluation.forEach(function (e, i) {
+      if (scores && scores[i] !== undefined && scores[i] !== '') got += Number(scores[i]); else left += e.max;
+    });
+    return { got: got, left: left, rows: targets.map(function (t) {
+      var need = Math.max(0, Math.round((t - got) * 10) / 10);
+      return { target: t, need: need, possible: need <= left };
+    }) };
+  }
+
+  /* A code a branch book prints differently, or the course's own. */
+  function codeOf(state, course) {
+    var e = course === 'OE3' && electiveOf(state);
+    if (e && e.courseCode && e.courseCode[state.branch]) return e.courseCode[state.branch];
+    return (SEM.BRANCHES[state.branch].codes || {})[course] || SEM.COURSES[course].code;
+  }
+
+  /* Attendance so far, one course to a row, for a spreadsheet. */
+  function reportCSV(state, date) {
+    var cell = function (v) {
+      var s = String(v);
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    var rows = [['Name', state.name], ['Branch', SEM.BRANCHES[state.branch].name], ['Up to', date], ['Target %', state.target], [],
+      ['Code', 'Course', 'Attended', 'Held', 'Percentage']];
+    var a = 0, h = 0;
+    timetabled(state.branch, state).forEach(function (c) {
+      var s = stats(state, c);
+      a += s.attended; h += s.held;
+      rows.push([codeOf(state, c), c === 'OE3' && state.elective ? 'Open Elective III: ' + state.elective : SEM.COURSES[c].title, s.attended, s.held, s.pct === null ? '' : s.pct.toFixed(1)]);
+    });
+    rows.push(['', 'All courses', a, h, h ? (a / h * 100).toFixed(1) : '']);
+    return rows.map(function (r) { return r.map(cell).join(','); }).join('\r\n') + '\r\n';
+  }
+
   function toICS(state, stamp) {
     var lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sem Six//Timetable//EN', 'CALSCALE:GREGORIAN'];
     sessionsBetween(state, state.start, state.end).forEach(function (x) {
       var c = SEM.COURSES[x.course], t = timesOf(x), d = x.date.replace(/-/g, '');
       lines.push('BEGIN:VEVENT', 'UID:' + x.key.replace(/[^A-Za-z0-9-]/g, '-') + '@sem-six', 'DTSTAMP:' + stamp,
         'DTSTART:' + d + 'T' + t.start.replace(':', '') + '00', 'DTEND:' + d + 'T' + t.end.replace(':', '') + '00',
-        'SUMMARY:' + icsText(c.title), 'LOCATION:' + icsText(roomOf(state, x.course)),
-        'DESCRIPTION:' + icsText(c.code + ', ' + teacherOf(state, x.course)),
+        'SUMMARY:' + icsText(c.title), 'LOCATION:' + icsText(roomOf(state, x.course, x.period)),
+        'DESCRIPTION:' + icsText(codeOf(state, x.course) + ', ' + teacherOf(state, x.course)),
         'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(c.title), 'TRIGGER:-PT10M', 'END:VALARM', 'END:VEVENT');
     });
     SEM.EVENTS.forEach(function (e, i) {
@@ -312,9 +404,11 @@
 
   return {
     eventsOn: eventsOn, eventsFrom: eventsFrom, breakOn: breakOn,
+    stable: stable, coursesOf: coursesOf, weekSlots: weekSlots, missingChoices: missingChoices, lengthOf: lengthOf,
     timetabled: timetabled, isOnline: isOnline, merge: merge, same: same, orphanMarks: orphanMarks, iso: iso, parse: parse, addDays: addDays, minutes: minutes, defaultState: defaultState, normalise: normalise,
     weekdayFor: weekdayFor, keyOf: keyOf, sessionsOn: sessionsOn, sessionsBetween: sessionsBetween, units: units,
     stats: stats, advice: advice, projection: projection, simulate: simulate, unmarkedBefore: unmarkedBefore,
-    timesOf: timesOf, roomOf: roomOf, teacherOf: teacherOf, electiveOf: electiveOf, toICS: toICS
+    timesOf: timesOf, roomOf: roomOf, teacherOf: teacherOf, electiveOf: electiveOf, toICS: toICS,
+    marksNeeded: marksNeeded, reportCSV: reportCSV, codeOf: codeOf
   };
 });

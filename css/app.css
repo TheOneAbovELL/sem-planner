@@ -291,6 +291,8 @@ section > ol li, section > ul:not([class]) li { margin-bottom: .3rem; }
 .setup h1 { font-size: 2.3rem; letter-spacing: -.03em; }
 .setup form { display: grid; gap: 1.1rem; margin: 1.75rem 0 1rem; }
 .setup fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .6rem; }
+.setup fieldset { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+.branch-choices { display: contents; }
 .setup legend { padding: 0; margin-bottom: .45rem; font-size: .8125rem; color: var(--muted); }
 .setup button { min-height: 3rem; }
 .choice { flex-direction: row; gap: .9rem; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-m); padding: 1rem; cursor: pointer; transition: border-color .2s, background-color .2s; }
