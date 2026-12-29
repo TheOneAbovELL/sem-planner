@@ -26,7 +26,7 @@ Your data stays in your browser or app. There is no account and no server. Use *
 | Windows, macOS, Linux | Open the site in Chrome or Edge and click the install icon in the address bar. |
 | Fully offline file | Download `sem-six.html` from the release and double-click it. |
 
-Each release of the APK is signed with a fresh debug key. To update it, save a backup, uninstall the old app, install the new one and restore.
+From 1.1.0 the APK is signed with a permanent key, so new versions install over the old one and keep your data. If you have 1.0.0, save a backup, uninstall it once, then install the new version and restore.
 
 ## Check before you rely on it
 

@@ -24,7 +24,7 @@ test('no two classes overlap and every course has a teacher', () => {
         for (let i = p; i < p + len; i++) { assert.ok(!used.has(i), name + ' overlap at ' + i); used.add(i); }
       }
     }
-    b.courses.filter((c) => c !== 'OE3').forEach((c) => b.teachers[c].split(' / ').forEach((t) => assert.ok(SEM.FACULTY[t], t)));
+    L.timetabled(name).filter((c) => c !== 'OE3').forEach((c) => b.teachers[c].split(' / ').forEach((t) => assert.ok(SEM.FACULTY[t], t)));
   }
 });
 
@@ -96,4 +96,17 @@ test('a chosen timetable day overrides an exam break', () => {
   const s = state();
   s.follows['2027-02-23'] = 2;
   assert.ok(L.sessionsOn(s, '2027-02-23').length > 0);
+});
+
+test('credits match the official course structure and the project has no attendance', () => {
+  for (const [name, b] of Object.entries(SEM.BRANCHES)) {
+    assert.strictEqual(b.courses.reduce((n, c) => n + SEM.COURSES[c].credits, 0), 21.5, name);
+    assert.ok(!L.timetabled(name).some((c) => SEM.COURSES[c].type === 'Project'));
+  }
+});
+
+test('dark is the default, and a theme chosen in this version is kept', () => {
+  assert.strictEqual(L.defaultState().theme, 'dark');
+  assert.strictEqual(L.normalise({ theme: 'auto' }).theme, 'dark');
+  assert.strictEqual(L.normalise({ theme: 'light', look: 2 }).theme, 'light');
 });

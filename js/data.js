@@ -259,11 +259,29 @@
     }
   };
 
+  function project(code) {
+    return {
+      code: code, title: 'Project II', short: 'Project', type: 'Project', category: 'Programme core', credits: 2, color: 6, prereq: '',
+      objectives: [], outcomes: [], modules: [], textbooks: [], references: [], evaluation: [],
+      note: 'In the course structure for this semester. It has no timetable slot, so there is no attendance to mark here. Meet your supervisor.'
+    };
+  }
+  COURSES.PRJ = project('CS24350');
+  COURSES.PRJA = project('AI24350');
+
+  COURSES.CG.beyond = ['Computer animation', 'Illumination models', 'Surface rendering'];
+  COURSES.CGL.beyond = ['Multimedia software and tools'];
+
+  var SOURCES = {
+    CSE: 'https://bitmesra.ac.in/UploadedDocuments/admincse/files/BTECH-CSE-NEP%20CourseStructure2024-25.pdf',
+    AIML: 'https://bitmesra.ac.in/Courses/deanugpg/DeptFiles/NEPb66ed6a2f17b47299b44d0a63dbd4f11_AI-ML.pdf'
+  };
+
   /* [period, course, number of periods] for Monday (1) to Friday (5) */
   var BRANCHES = {
     CSE: {
       name: 'Computer Science and Engineering', room: 'SH-2',
-      courses: ['ML', 'WSN', 'CG', 'ICS', 'OE3', 'COI', 'MLL', 'CGL', 'EMB'],
+      courses: ['ML', 'WSN', 'CG', 'ICS', 'OE3', 'COI', 'MLL', 'CGL', 'EMB', 'PRJ'],
       teachers: { ML: 'SCP', MLL: 'SCP', WSN: 'AN', CG: 'RSP', CGL: 'RSP', ICS: 'AJK', EMB: 'UPK', COI: 'KAS' },
       week: {
         1: [[1, 'MLL', 3], [4, 'COI']],
@@ -275,7 +293,7 @@
     },
     AIML: {
       name: 'Artificial Intelligence and Machine Learning', room: 'DS-3',
-      courses: ['DL', 'SML', 'EC', 'ICS', 'OE3', 'COI', 'DLL', 'ECL', 'EMB'],
+      courses: ['DL', 'SML', 'EC', 'ICS', 'OE3', 'COI', 'DLL', 'ECL', 'EMB', 'PRJA'],
       teachers: { DL: 'HA', DLL: 'HA', SML: 'NR', EC: 'RS', ECL: 'AN / RS', ICS: 'RTM', EMB: 'UPK', COI: 'KAS' },
       week: {
         1: [[2, 'DL'], [3, 'SML'], [4, 'COI'], [5, 'EMB', 3]],
@@ -325,7 +343,7 @@
   ];
 
   var DATA = {
-    EVENTS: EVENTS, HOLIDAY_LIST: HOLIDAY_LIST,
+    SOURCES: SOURCES, EVENTS: EVENTS, HOLIDAY_LIST: HOLIDAY_LIST,
     PERIODS: PERIODS, FACULTY: FACULTY, ELECTIVES: ELECTIVES, COURSES: COURSES, BRANCHES: BRANCHES,
     SEMESTER: { start: '2027-01-05', end: '2027-04-22', session: 'Spring 2027' }
   };

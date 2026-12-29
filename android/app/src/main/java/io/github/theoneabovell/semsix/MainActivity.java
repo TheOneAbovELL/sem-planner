@@ -3,8 +3,11 @@ package io.github.theoneabovell.semsix;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
+import android.view.Window;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -31,6 +34,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
+        web.setBackgroundColor(Color.rgb(11, 13, 18));
         setContentView(web);
 
         WebSettings settings = web.getSettings();
@@ -79,6 +83,21 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        /** Match the system bars to the theme chosen in the app. */
+        @JavascriptInterface
+        public void theme(final boolean dark) {
+            runOnUiThread(() -> {
+                Window window = getWindow();
+                int colour = dark ? Color.rgb(11, 13, 18) : Color.rgb(243, 244, 247);
+                window.setStatusBarColor(colour);
+                window.setNavigationBarColor(colour);
+                web.setBackgroundColor(colour);
+                int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                View view = window.getDecorView();
+                view.setSystemUiVisibility(dark ? view.getSystemUiVisibility() & ~flags : view.getSystemUiVisibility() | flags);
+            });
+        }
+
         @JavascriptInterface
         public void save(final String name, final String mime, final String content) {
             runOnUiThread(() -> {

@@ -11,7 +11,27 @@ android {
         minSdk 24
         targetSdk 34
         versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
-        versionName '1.0.0'
+        versionName '1.1.0'
+    }
+
+    // The release key lives outside the repository and is supplied by the build.
+    def keystore = System.getenv('SIGNING_KEYSTORE_FILE')
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv('SIGNING_PASSWORD')
+                keyAlias 'semsix'
+                keyPassword System.getenv('SIGNING_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keystore) signingConfig signingConfigs.release
+        }
     }
 
     compileOptions {

@@ -38,7 +38,8 @@
       end: SEM.SEMESTER.end,
       target: 75,
       labCount: 'periods',
-      theme: 'auto',
+      theme: 'dark',
+      look: 2,
       elective: '',
       holidays: officialHolidays(),
       follows: {},
@@ -66,6 +67,7 @@
     });
     if (!/^\d{4}-\d{2}-\d{2}$/.test(base.start)) base.start = SEM.SEMESTER.start;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(base.end)) base.end = SEM.SEMESTER.end;
+    if (raw.look !== 2) { base.look = 2; base.theme = 'dark'; }
     base.target = Math.min(100, Math.max(1, base.target || 75));
     return base;
   }
@@ -93,6 +95,14 @@
       list.push({ date: date, period: x.period, course: x.course, len: SEM.COURSES[x.course].type === 'Lab' ? 3 : 1, extra: true, key: keyOf(date, 'x' + x.id, x.course), id: x.id });
     });
     return list.sort(function (a, b) { return a.period - b.period; });
+  }
+
+  /* Courses that have timetable slots, and so attendance. */
+  function timetabled(branch) {
+    var b = SEM.BRANCHES[branch];
+    return b.courses.filter(function (c) {
+      return [1, 2, 3, 4, 5].some(function (d) { return b.week[d].some(function (s) { return s[1] === c; }); });
+    });
   }
 
   function units(state, course) {
@@ -142,7 +152,7 @@
     sessionsBetween(state, from, to).forEach(function (x) {
       if (!state.marks[x.key]) missed[x.course] = (missed[x.course] || 0) + units(state, x.course);
     });
-    return SEM.BRANCHES[state.branch].courses.map(function (c) {
+    return timetabled(state.branch).map(function (c) {
       var s = stats(state, c), m = missed[c] || 0;
       return { course: c, missed: m, before: s.pct, after: s.held + m ? s.attended / (s.held + m) * 100 : null };
     });
@@ -161,6 +171,7 @@
   function roomOf(state, course) {
     var c = SEM.COURSES[course];
     if (course === 'COI') return 'Online';
+    if (c.type === 'Project') return 'With your supervisor';
     if (course === 'OE3') { var e = electiveOf(state); return e ? e.room : 'Room by elective'; }
     return c.type === 'Lab' ? 'CC-1' : SEM.BRANCHES[state.branch].room;
   }
@@ -172,6 +183,7 @@
   function teacherOf(state, course) {
     if (course === 'OE3') { var e = electiveOf(state); return e ? SEM.FACULTY[e.faculty] : 'Faculty by elective'; }
     var t = SEM.BRANCHES[state.branch].teachers[course];
+    if (!t) return 'Your project supervisor';
     return t.split(' / ').map(function (x) { return SEM.FACULTY[x]; }).join(' and ');
   }
 
@@ -200,7 +212,7 @@
 
   return {
     eventsOn: eventsOn, eventsFrom: eventsFrom, breakOn: breakOn,
-    iso: iso, parse: parse, addDays: addDays, minutes: minutes, defaultState: defaultState, normalise: normalise,
+    timetabled: timetabled, iso: iso, parse: parse, addDays: addDays, minutes: minutes, defaultState: defaultState, normalise: normalise,
     weekdayFor: weekdayFor, keyOf: keyOf, sessionsOn: sessionsOn, sessionsBetween: sessionsBetween, units: units,
     stats: stats, advice: advice, projection: projection, simulate: simulate, unmarkedBefore: unmarkedBefore,
     timesOf: timesOf, roomOf: roomOf, teacherOf: teacherOf, electiveOf: electiveOf, toICS: toICS

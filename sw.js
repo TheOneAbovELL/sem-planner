@@ -1,5 +1,5 @@
 /* Fresh from the network when online, from the cache when not. */
-const CACHE = 'semsix-v1';
+const CACHE = 'semsix-v2';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/data.js', 'js/logic.js', 'js/app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
