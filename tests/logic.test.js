@@ -110,3 +110,10 @@ test('dark is the default, and a theme chosen in this version is kept', () => {
   assert.strictEqual(L.normalise({ theme: 'auto' }).theme, 'dark');
   assert.strictEqual(L.normalise({ theme: 'light', look: 2 }).theme, 'light');
 });
+
+test('every module has its printed syllabus text', () => {
+  const data = require('../js/data.js'), text = require('../js/syllabus.js');
+  Object.keys(data.COURSES).forEach((c) => {
+    assert.strictEqual((text[c] || []).length, data.COURSES[c].modules.length, c);
+  });
+});

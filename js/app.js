@@ -371,9 +371,33 @@
     return { total: total, done: done };
   }
 
+  function moduleDone(c, i) {
+    return course(c).modules[i].topics.filter(function (t, j) { return state.topics[c + '.' + i + '.' + j]; }).length;
+  }
+  function moduleSize(m) { return m.hours ? m.hours + ' hours' : m.labs + ' labs'; }
+
+  var searchText = '';
+  function searchResults(q) {
+    q = q.trim().toLowerCase();
+    if (q.length < 2) return '';
+    var hits = [];
+    branch().courses.forEach(function (c) {
+      course(c).modules.forEach(function (m, i) {
+        var topic = m.topics.filter(function (t) { return t.toLowerCase().indexOf(q) >= 0; })[0];
+        var text = (SYLLABUS[c] || [])[i] || '';
+        if (!topic && (m.title + ' ' + text).toLowerCase().indexOf(q) < 0) return;
+        hits.push('<li class="' + cls(c) + '"><a href="#course/' + c + '/m' + (i + 1) + '"><b>' + esc(topic || m.title) + '</b><small>' + esc(short(c)) + ', module ' + (i + 1) + ': ' + esc(m.title) + '</small></a></li>');
+      });
+    });
+    return hits.length ? '<ul class="hits">' + hits.join('') + '</ul>' : '<p class="empty">Nothing in your syllabus matches that.</p>';
+  }
+
   function viewCourses() {
     var credits = branch().courses.reduce(function (n, c) { return n + course(c).credits; }, 0);
-    return '<header class="page"><h1>Courses</h1><p class="muted">' + branch().courses.length + ' courses, ' + credits + ' credits this semester. <a href="#faculty">Faculty list</a></p></header><ul class="course-list">' +
+    var searching = searchText.trim().length > 1;
+    return '<header class="page"><h1>Courses</h1><p class="muted">' + branch().courses.length + ' courses, ' + credits + ' credits this semester. <a href="#faculty">Faculty list</a></p></header>' +
+      '<input id="syl-search" class="search" type="search" placeholder="Search all syllabus topics" aria-label="Search all syllabus topics" value="' + esc(searchText) + '"><div id="syl-results" aria-live="polite">' + searchResults(searchText) + '</div>' +
+      '<ul class="course-list" id="course-cards"' + (searching ? ' hidden' : '') + '>' +
       branch().courses.map(function (c) {
         var k = course(c), p = topicProgress(c);
         return '<li class="' + cls(c) + '"><a href="#course/' + c + '"><span class="code">' + (c === 'OE3' ? 'Elective' : k.code) + '</span><h2>' + esc(title(c)) + '</h2><p>' + esc(L.teacherOf(state, c)) + '</p><p class="muted">' + k.credits + ' credits, ' + k.category.toLowerCase() + '</p>' +
@@ -381,37 +405,88 @@
       }).join('') + '</ul>';
   }
 
-  function viewCourse(c) {
+  function courseList(h, items, tag) {
+    return items.length ? '<section><h2>' + h + '</h2><' + tag + '>' + items.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</' + tag + '></section>' : '';
+  }
+
+  function courseOverview(c) {
     var k = course(c), s = L.stats(state, c), p = topicProgress(c);
     var slots = [];
     [1, 2, 3, 4, 5].forEach(function (d) {
       branch().week[d].forEach(function (x) { if (x[1] === c) slots.push(DAYS[d] + ' ' + L.timesOf({ period: x[0], len: x[2] || 1 }).start); });
     });
-    var scores = state.scores[c] || {}, got = 0, outOf = 0;
-    k.evaluation.forEach(function (e, i) { if (scores[i] !== undefined && scores[i] !== '') { got += Number(scores[i]); outOf += e.max; } });
-    var list = function (h, items, tag) {
-      return items.length ? '<section><h2>' + h + '</h2><' + tag + '>' + items.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</' + tag + '></section>' : '';
+    var next = -1;
+    k.modules.some(function (m, i) { if (moduleDone(c, i) < m.topics.length) { next = i; return true; } return false; });
+    var fold = function (id, h, items) {
+      return items.length ? '<details class="fold" data-id="' + id + '-' + c + '"><summary>' + h + '</summary><ol>' + items.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ol></details>' : '';
     };
+    return '<dl class="facts card"><dt>Taught by</dt><dd>' + esc(L.teacherOf(state, c)) + '</dd><dt>Room</dt><dd>' + esc(L.roomOf(state, c)) + '</dd><dt>Classes</dt><dd>' + (slots.join(', ') || 'No timetable slot') + '</dd>' +
+      (slots.length ? '<dt>Attendance</dt><dd>' + pct(s.pct) + ' (' + s.attended + ' of ' + s.held + ')</dd>' : '') + (k.prereq ? '<dt>Before this</dt><dd>' + esc(k.prereq) + '</dd>' : '') + '</dl>' +
+      (k.note ? '<p class="notice">' + esc(k.note) + '</p>' : '') +
+      (p.total ? '<section><h2>' + (next < 0 ? 'Syllabus covered' : 'Study next') + '</h2><p class="muted">' + p.done + ' of ' + p.total + ' topics covered.</p>' +
+        (next < 0 ? '' : '<ul class="mods">' + moduleRow(c, next) + '</ul>') + '</section>' : '') +
+      fold('co', 'Course outcomes', k.outcomes) + fold('obj', 'Objectives', k.objectives);
+  }
+
+  function moduleRow(c, i) {
+    var m = course(c).modules[i], done = moduleDone(c, i);
+    return '<li' + (done === m.topics.length ? ' class="done"' : '') + '><a href="#course/' + c + '/m' + (i + 1) + '"><span class="n">' + (i + 1) + '</span><b>' + esc(m.title) + '</b><span class="count">' + done + '/' + m.topics.length + '</span><small>' + moduleSize(m) + '</small></a></li>';
+  }
+
+  function courseSyllabus(c) {
+    var k = course(c), p = topicProgress(c);
+    var hours = k.modules.reduce(function (n, m) { return n + (m.hours || m.labs || 0); }, 0);
+    return '<p class="muted">' + k.modules.length + ' modules, ' + hours + (k.modules[0].hours ? ' hours' : ' labs') + '. ' + p.done + ' of ' + p.total + ' topics covered. Open a module to tick topics off.</p>' +
+      '<ul class="mods">' + k.modules.map(function (m, i) { return moduleRow(c, i); }).join('') + '</ul>' +
+      courseList('Beyond the syllabus', k.beyond || [], 'ul') +
+      (c === 'OE3' ? '' : '<p class="muted"><a href="' + SEM.SOURCES[state.branch] + '" target="_blank" rel="noopener">Official syllabus book on bitmesra.ac.in (PDF)</a></p>');
+  }
+
+  function courseModule(c, i) {
+    var k = course(c), m = k.modules[i], done = moduleDone(c, i), text = (SYLLABUS[c] || [])[i];
+    var link = function (j, label) { return '<a class="button" href="#course/' + c + '/m' + (j + 1) + '">' + label + '</a>'; };
+    return '<div class="module-head"><div><h2>Module ' + (i + 1) + ': ' + esc(m.title) + '</h2><p class="muted">' + moduleSize(m) + ', ' + done + ' of ' + m.topics.length + ' topics covered</p></div>' +
+      '<button data-act="mark-module" data-id="' + c + '.' + i + '">' + (done === m.topics.length ? 'Clear all' : 'Mark all covered') + '</button></div>' +
+      '<ul class="topics">' + m.topics.map(function (t, j) {
+        var id = c + '.' + i + '.' + j;
+        return '<li><label><input type="checkbox" data-change="topic" data-id="' + id + '"' + (state.topics[id] ? ' checked' : '') + '><span>' + esc(t) + '</span></label></li>';
+      }).join('') + '</ul>' +
+      (text ? '<section><h2>As printed in the syllabus book</h2><p class="printed">' + esc(text) + '</p></section>' : '') +
+      '<div class="pager">' + (i > 0 ? link(i - 1, 'Module ' + i) : '') + (i < k.modules.length - 1 ? link(i + 1, 'Module ' + (i + 2)) : '') + '</div>';
+  }
+
+  function courseMarks(c) {
+    var k = course(c), scores = state.scores[c] || {}, got = 0, outOf = 0;
+    k.evaluation.forEach(function (e, i) { if (scores[i] !== undefined && scores[i] !== '') { got += Number(scores[i]); outOf += e.max; } });
+    return '<form data-form="scores" data-course="' + c + '"><table class="scores"><tbody>' + k.evaluation.map(function (e, i) {
+      return '<tr><td><label for="s' + i + '">' + esc(e.name) + '</label></td><td><input id="s' + i + '" name="' + i + '" type="number" step="0.5" min="0" max="' + e.max + '" value="' + esc(scores[i] === undefined ? '' : scores[i]) + '"></td><td>/ ' + e.max + '</td></tr>';
+    }).join('') + '</tbody></table><button>Save marks</button>' + (outOf ? '<p>' + got + ' out of ' + outOf + ' so far.</p>' : '') + '</form>';
+  }
+
+  function viewCourse(c, sub) {
+    var k = course(c);
+    var tabs = [['', 'Overview']];
+    if (k.modules.length) tabs.push(['syllabus', 'Syllabus']);
+    if (k.evaluation.length) tabs.push(['marks', 'Marks']);
+    if (k.textbooks.length || k.references.length) tabs.push(['books', 'Books']);
+    tabs.push(['notes', 'Notes']);
+
+    var mod = /^m(\d+)$/.exec(sub || ''), i = mod ? mod[1] - 1 : -1;
+    if (!k.modules[i]) i = -1;
+    var tab = i >= 0 ? 'syllabus' : tabs.some(function (t) { return t[0] === sub; }) ? sub : '';
+
+    var body = i >= 0 ? courseModule(c, i)
+      : tab === 'syllabus' ? courseSyllabus(c)
+      : tab === 'marks' ? courseMarks(c)
+      : tab === 'books' ? courseList('Textbooks', k.textbooks, 'ul') + courseList('Reference books', k.references, 'ul')
+      : tab === 'notes' ? '<textarea data-change="note" data-id="' + c + '" rows="12" aria-label="Notes for ' + esc(k.title) + '" placeholder="Links, important questions, what the professor stressed">' + esc(state.notes[c] || '') + '</textarea>'
+      : courseOverview(c);
 
     return '<p class="back"><a href="#courses">All courses</a></p><header class="page course-head ' + cls(c) + '"><h1>' + esc(title(c)) + '</h1>' +
       '<p>' + k.code + ', ' + k.type.toLowerCase() + ', ' + k.credits + ' credits, ' + k.category.toLowerCase() + '</p></header>' +
-      '<dl class="facts card"><dt>Taught by</dt><dd>' + esc(L.teacherOf(state, c)) + '</dd><dt>Room</dt><dd>' + esc(L.roomOf(state, c)) + '</dd><dt>Classes</dt><dd>' + (slots.join(', ') || 'No timetable slot') + '</dd>' +
-      (slots.length ? '<dt>Attendance</dt><dd>' + pct(s.pct) + ' (' + s.attended + ' of ' + s.held + ')</dd>' : '') + (k.prereq ? '<dt>Before this</dt><dd>' + esc(k.prereq) + '</dd>' : '') + '</dl>' +
-      (k.note ? '<p class="notice">' + esc(k.note) + '</p>' : '') +
-      (k.modules.length ? '<section><h2>Syllabus</h2><p class="muted">' + p.done + ' of ' + p.total + ' topics covered. Tick them off as you study.</p>' + k.modules.map(function (m, i) {
-        var done = m.topics.filter(function (t, j) { return state.topics[c + '.' + i + '.' + j]; }).length;
-        return '<details class="module" data-id="m-' + c + i + '"' + (i === 0 ? ' open' : '') + '><summary><span>Module ' + (i + 1) + ': ' + esc(m.title) + '</span><small>' + (m.hours ? m.hours + ' hours' : m.labs + ' labs') + ', ' + done + '/' + m.topics.length + '</small></summary><ul>' +
-          m.topics.map(function (t, j) {
-            var id = c + '.' + i + '.' + j;
-            return '<li><label><input type="checkbox" data-change="topic" data-id="' + id + '"' + (state.topics[id] ? ' checked' : '') + '><span>' + esc(t) + '</span></label></li>';
-          }).join('') + '</ul></details>';
-      }).join('') + '</section>' : '') +
-      (k.evaluation.length ? '<section><h2>Marks</h2><form data-form="scores" data-course="' + c + '"><table class="scores"><tbody>' + k.evaluation.map(function (e, i) {
-        return '<tr><td><label for="s' + i + '">' + esc(e.name) + '</label></td><td><input id="s' + i + '" name="' + i + '" type="number" step="0.5" min="0" max="' + e.max + '" value="' + esc(scores[i] === undefined ? '' : scores[i]) + '"></td><td>/ ' + e.max + '</td></tr>';
-      }).join('') + '</tbody></table><button>Save marks</button>' + (outOf ? '<p>' + got + ' out of ' + outOf + ' so far.</p>' : '') + '</form></section>' : '') +
-      list('Course outcomes', k.outcomes, 'ol') + list('Objectives', k.objectives, 'ul') + list('Textbooks', k.textbooks, 'ul') + list('Reference books', k.references, 'ul') + list('Beyond the syllabus', k.beyond || [], 'ul') +
-      (c === 'OE3' ? '' : '<p class="muted"><a href="' + SEM.SOURCES[state.branch] + '" target="_blank" rel="noopener">Official syllabus book on bitmesra.ac.in (PDF)</a></p>') +
-      '<section><h2>My notes</h2><textarea data-change="note" data-id="' + c + '" rows="5" aria-label="Notes for ' + esc(k.title) + '" placeholder="Links, important questions, what the professor stressed">' + esc(state.notes[c] || '') + '</textarea></section>';
+      '<div class="' + cls(c) + '"><div class="tabs" role="navigation" aria-label="Course sections">' + tabs.map(function (t) {
+        return '<a href="#course/' + c + (t[0] ? '/' + t[0] : '') + '"' + (t[0] === tab ? ' aria-current="page"' : '') + '>' + t[1] + '</a>';
+      }).join('') + '</div>' + body + '</div>';
   }
 
   function viewCalendar() {
@@ -472,7 +547,7 @@
   /* ---------- rendering ---------- */
   function route() {
     var parts = location.hash.slice(1).split('/');
-    return { name: parts[0] || 'today', arg: parts[1] };
+    return { name: parts[0] || 'today', arg: parts[1], sub: parts[2] };
   }
 
   var shownRoute = null;
@@ -495,7 +570,7 @@
     var r = route();
     applyTheme();
     var nav = document.getElementById('nav');
-    var key = state.branch ? r.name + '/' + (r.arg || '') : 'setup';
+    var key = state.branch ? r.name + '/' + (r.arg || '') + '/' + (r.sub || '') : 'setup';
     var entering = key !== shownRoute;
     shownRoute = key;
     var open = {};
@@ -509,7 +584,7 @@
     nav.hidden = false;
     var views = { today: viewToday, week: viewWeek, attendance: viewAttendance, planner: viewPlanner, courses: viewCourses, calendar: viewCalendar, faculty: viewFaculty, settings: viewSettings };
     var name = r.name, html;
-    if (name === 'course' && branch().courses.indexOf(r.arg) >= 0) { html = viewCourse(r.arg); name = 'courses'; }
+    if (name === 'course' && branch().courses.indexOf(r.arg) >= 0) { html = viewCourse(r.arg, r.sub); name = 'courses'; }
     else { if (!views[name]) name = 'today'; html = views[name](); if (name === 'faculty') name = 'courses'; if (name === 'calendar') name = 'planner'; }
     main.innerHTML = html;
     main.querySelectorAll('details[data-id]').forEach(function (d) { if (d.dataset.id in open) d.open = open[d.dataset.id]; });
@@ -530,6 +605,13 @@
       commit();
       var again = main.querySelector('[data-key="' + CSS.escape(k) + '"][data-v="' + el.dataset.v + '"]');
       if (again) again.focus({ preventScroll: true });
+    },
+    'mark-module': function (el) {
+      var p = el.dataset.id.split('.'), c = p[0], i = Number(p[1]), m = course(c).modules[i];
+      var all = moduleDone(c, i) === m.topics.length;
+      undoable(all ? 'Module cleared.' : 'Module marked as covered.', function () {
+        m.topics.forEach(function (t, j) { if (all) delete state.topics[c + '.' + i + '.' + j]; else state.topics[c + '.' + i + '.' + j] = 1; });
+      });
     },
     'mark-past': function () {
       var list = L.unmarkedBefore(state, today());
@@ -681,6 +763,12 @@
   document.addEventListener('change', function (e) {
     var el = e.target.closest('[data-change]');
     if (el) changes[el.dataset.change](el);
+  });
+  document.addEventListener('input', function (e) {
+    if (e.target.id !== 'syl-search') return;
+    searchText = e.target.value;
+    document.getElementById('syl-results').innerHTML = searchResults(searchText);
+    document.getElementById('course-cards').hidden = searchText.trim().length > 1;
   });
   var noteTimer;
   document.addEventListener('input', function (e) {
