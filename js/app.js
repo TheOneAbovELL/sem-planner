@@ -866,7 +866,7 @@
   }
 
   function viewSetup() {
-    return '<div class="setup">' + (keeps ? '' : NOT_KEEPING) + '<h1>Your semester, in one place</h1><p>Timetable, attendance, syllabus and deadlines for B.Tech at BIT Mesra, Patna Campus, Spring 2027.</p>' +
+    return '<div class="setup">' + (keeps ? '' : NOT_KEEPING) + '<h1>Your semester, in one place</h1><p>Timetable, attendance, syllabus and deadlines for B.Tech at BIT Mesra, Spring 2027.</p>' +
       '<form data-form="setup"><label>Your name (optional)<input name="name" maxlength="40" autocomplete="given-name"></label>' +
       '<fieldset class="sem-pick"><legend>Semester</legend><div>' + SEMS.map(function (x) {
         return '<label><input type="radio" name="sem" value="' + x[0] + '" required><span>' + x[1] + '</span></label>';
