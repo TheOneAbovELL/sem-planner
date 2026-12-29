@@ -2,7 +2,7 @@
 
 Timetable, attendance, syllabus and planner for the 6th semester of B.Tech **CSE** and **AI & ML** at BIT Mesra, Patna Campus (Spring 2027).
 
-**Open it: https://theoneabovell.github.io/bit-patna-sem6-planner/**
+**Open it: https://theoneabovell.github.io/sem6-planner/**
 
 ![Weekly timetable](docs/week.jpg)
 
@@ -15,13 +15,18 @@ Timetable, attendance, syllabus and planner for the 6th semester of B.Tech **CSE
 - **Academic calendar**: quizzes, mid and end semester exams, preparatory leave, results and the institute holiday list. Holidays and exam breaks are left out of attendance.
 - **Courses**: full syllabus with module hours and topic checklists, outcomes, textbooks, marks and notes.
 
-Your data stays in your browser or app. There is no account and no server. Use **Settings → Save backup** to move it between devices.
+Your data stays in your browser or app. There is no account and no server.
+
+- It is kept in two places on the device (localStorage and an IndexedDB database), so if one is lost the other restores it.
+- A snapshot is kept for each of the last 14 days you made changes; restore one from **Settings**.
+- Updates to the site do not touch it.
+- It does not sync between devices, and clearing the browser's site data erases it. Use **Settings → Save backup** for a copy you control, or to move to another device.
 
 ## Use it as an app
 
 | Device | How |
 | --- | --- |
-| Android (APK) | Download `sem-six.apk` from the [latest release](https://github.com/TheOneAbovELL/bit-patna-sem6-planner/releases/latest) and open it. Android will ask you to allow installs from your browser. |
+| Android (APK) | Download `sem-six.apk` from the [latest release](https://github.com/TheOneAbovELL/sem6-planner/releases/latest) and open it. Android will ask you to allow installs from your browser. |
 | Android, iPhone, iPad | Open the site, then choose **Install app** or **Add to Home Screen**. |
 | Windows, macOS, Linux | Open the site in Chrome or Edge and click the install icon in the address bar. |
 | Fully offline file | Download `sem-six.html` from the release and double-click it. |

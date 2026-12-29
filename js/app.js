@@ -1,25 +1,44 @@
 /* Screens and interaction. */
 (function () {
   'use strict';
-  var SEM = window.SEM, L = window.Logic;
-  var KEY = 'semsix.v1';
+  var SEM = window.SEM, L = window.Logic, Store = window.Store;
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var TABS = [['today', 'Today'], ['week', 'Week'], ['attendance', 'Attendance'], ['planner', 'Planner'], ['courses', 'Courses']];
 
-  var storageWorks = true;
-  var state = load();
-  var ui = { selected: null, month: null, weekDay: null, skipFrom: '', skipTo: '', taskFilter: 'open' };
+  var state = L.normalise(Store.read());
+  var ui = { selected: null, month: null, weekDay: null, skipFrom: '', skipTo: '', taskFilter: 'open', days: [], protected: null };
   var main = document.getElementById('main');
 
   /* ---------- storage and helpers ---------- */
-  function load() {
-    try { return L.normalise(JSON.parse(localStorage.getItem(KEY))); }
-    catch (e) { return L.defaultState(); }
-  }
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); storageWorks = true; }
-    catch (e) { storageWorks = false; toast('This browser is blocking storage, so changes will be lost when you close it.'); }
+    state.saved = Math.max(Date.now(), state.saved + 1);
+    Store.write(state, today()).then(function (ok) {
+      if (!ok) toast('This browser is blocking storage, so changes will be lost when you close it.');
+    });
+  }
+  /* The database copy wins if it is newer, or if the working copy was lost. */
+  function recover() {
+    return Store.backup().then(function (copy) {
+      if (copy && (copy.saved || 0) > state.saved) {
+        var lost = !state.branch && copy.branch;
+        state = L.normalise(copy);
+        Store.write(state, today());
+        render();
+        if (lost) toast('Your saved data was restored.');
+      } else if (state.branch) Store.write(state, today());
+    });
+  }
+  function refreshStorageInfo() {
+    Promise.all([Store.days(), state.branch ? Store.protect() : Promise.resolve(false)]).then(function (r) {
+      var changed = r[0].join() !== ui.days.join() || r[1] !== ui.protected;
+      ui.days = r[0];
+      ui.protected = r[1];
+      if (changed && route().name === 'settings') render();
+    });
+  }
+  function needsBackup() {
+    return Object.keys(state.marks).length >= 25 && Date.now() - state.backedUp > 30 * 86400000;
   }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
@@ -214,6 +233,7 @@
       (unmarked ? '<p class="notice">' + plural(unmarked, 'earlier class') + ' not marked. <a href="#planner">Mark them in the calendar</a>, or <button type="button" class="link" data-act="mark-past">mark all as present</button>.</p>' : '') +
       '</div><div>' +
       '<section>' + summaryCard('<a href="#attendance">See each course</a>') +
+      (needsBackup() ? '<p class="notice">Keep a copy of your attendance outside this browser. <button type="button" class="link" data-act="export">Save a backup file</button></p>' : '') +
       (low.length ? '<ul class="plain">' + low.map(function (c) {
         var x = L.stats(state, c);
         return '<li class="short"><a href="#attendance">' + esc(short(c)) + '</a> ' + pct(x.pct) + '. ' + adviceText(x) + '.</li>';
@@ -430,10 +450,13 @@
       '<button class="primary">Save settings</button></form>' +
       '<section><h2>Holidays</h2><p class="muted">Filled in from the institute holiday list. Remove or add days if a notice changes them; add from the Planner.</p>' +
       (holidays.length ? '<ul class="plain">' + holidays.map(function (d) { return '<li>' + nice(d) + ' ' + esc(state.holidays[d]) + ' <button type="button" class="link" data-act="drop-holiday" data-date="' + esc(d) + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="empty">No holidays added.</p>') + '</section>' +
-      '<section><h2>Backup</h2><p>Save a copy of your attendance and plans, or move them to another device.</p><div class="toolbar"><button type="button" data-act="export">Save backup</button><label class="button">Restore from file<input type="file" accept=".json,application/json" data-change="import" hidden></label></div></section>' +
+      '<section><h2>Your data</h2><p>Saved on this device in a database, with a daily snapshot for the last 14 days. Site updates do not touch it.</p>' +
+      '<p class="muted">' + (ui.protected ? 'This browser has agreed not to clear it to free space.' : 'This browser may clear it if space runs low. Installing the app and saving backups protects you.') + ' Clearing browsing data still removes it, and it does not sync between devices.</p>' +
+      (ui.days.length ? '<form data-form="snapshot" class="inline"><label>Go back to how things were on<select name="day">' + ui.days.map(function (d) { return '<option value="' + d + '">' + nice(d, true) + '</option>'; }).join('') + '</select></label><button>Restore that day</button></form>' : '') +
+      '<p class="muted">' + (state.backedUp ? 'Last backup file: ' + nice(L.iso(new Date(state.backedUp)), true) + '.' : 'No backup file saved yet.') + '</p><div class="toolbar"><button type="button" data-act="export">Save backup</button><label class="button">Restore from file<input type="file" accept=".json,application/json" data-change="import" hidden></label></div></section>' +
       '<section><h2>Get the app</h2><p>On a phone, open this site in the browser and choose “Add to Home screen” or “Install app”. It then works without internet.</p>' +
       (installPrompt ? '<button type="button" class="primary" data-act="install">Install on this device</button>' : '') +
-      '<p><a href="https://github.com/TheOneAbovELL/bit-patna-sem6-planner/releases/latest" target="_blank" rel="noopener">Download the Android app or the single-file version</a></p></section>' +
+      '<p><a href="https://github.com/TheOneAbovELL/sem6-planner/releases/latest" target="_blank" rel="noopener">Download the Android app or the single-file version</a></p></section>' +
       '<section><h2>Start over</h2><button type="button" class="danger" data-act="reset">Erase my data</button></section>';
   }
 
@@ -519,7 +542,9 @@
     },
     undo: function () {
       if (!undoState) return;
+      var newest = state.saved;
       state = L.normalise(JSON.parse(undoState));
+      state.saved = newest;
       undoState = null;
       commit();
       toast('Undone.');
@@ -553,18 +578,37 @@
     'task-delete': function (el) {
       undoable('Deleted.', function () { state.tasks = state.tasks.filter(function (t) { return t.id !== el.dataset.id; }); });
     },
-    export: function () { download('sem6-backup-' + today() + '.json', 'application/json', JSON.stringify(state, null, 2)); },
+    export: function () {
+      state.backedUp = Date.now();
+      download('sem6-backup-' + today() + '.json', 'application/json', JSON.stringify(state, null, 2));
+      commit();
+    },
     install: function () { if (installPrompt) installPrompt.prompt(); },
     reset: function () {
       if (!confirm('Erase all attendance, plans, marks and notes on this device? This cannot be undone.')) return;
+      var last = state.saved;
       state = L.defaultState();
+      state.saved = last;
       location.hash = '';
       commit();
+      Store.clearDays().then(function () { ui.days = []; });
     }
   };
 
   var forms = {
-    setup: function (f) { state.branch = f.get('branch'); state.name = f.get('name').trim(); state.elective = f.get('elective'); location.hash = 'today'; },
+    snapshot: function (f) {
+      var date = f.get('day');
+      Store.day(date).then(function (copy) {
+        if (!copy) return toast('That snapshot could not be read.');
+        undoable('Restored ' + nice(date) + '.', function () {
+          var newest = state.saved;
+          state = L.normalise(copy);
+          state.saved = newest;
+        });
+      });
+      return false;
+    },
+    setup: function (f) { setTimeout(refreshStorageInfo, 500); state.branch = f.get('branch'); state.name = f.get('name').trim(); state.elective = f.get('elective'); location.hash = 'today'; },
     opening: function (f, el) {
       var held = Math.max(0, parseInt(f.get('held'), 10) || 0), att = Math.max(0, parseInt(f.get('attended'), 10) || 0);
       if (att > held) { toast('Attended cannot be more than held.'); return false; }
@@ -613,7 +657,9 @@
           var data = JSON.parse(reader.result);
           if (!data || data.version !== 1) throw new Error('not a backup');
           if (!confirm('Replace the data on this device with this backup?')) return;
+          var newest = state.saved;
           state = L.normalise(data);
+          state.saved = newest;
           commit();
           toast('Backup restored.');
         } catch (e) { toast('That file is not a Sem Six backup.'); }
@@ -636,9 +682,19 @@
     var el = e.target.closest('[data-change]');
     if (el) changes[el.dataset.change](el);
   });
-  window.addEventListener('hashchange', function () { render(); window.scrollTo(0, 0); });
+  var noteTimer;
+  document.addEventListener('input', function (e) {
+    var el = e.target.closest('textarea[data-change="note"]');
+    if (!el) return;
+    state.notes[el.dataset.id] = el.value;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(function () { noteTimer = null; save(); }, 400);
+  });
+  /* Only flush unsaved typing: writing on every exit would let a stale tab overwrite newer data. */
+  window.addEventListener('pagehide', function () { if (noteTimer) { clearTimeout(noteTimer); save(); } });
+  window.addEventListener('hashchange', function () { render(); window.scrollTo(0, 0); if (route().name === 'settings') refreshStorageInfo(); });
   window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
-  window.addEventListener('storage', function (e) { if (e.key === KEY) { state = load(); render(); } });
+  window.addEventListener('storage', function (e) { if (e.key === Store.KEY) { state = L.normalise(Store.read()); render(); } });
 
   var installPrompt = null;
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installPrompt = e; });
@@ -648,6 +704,7 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden && route().name === 'today') render(); });
 
   render();
+  recover().then(refreshStorageInfo);
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && document.querySelector('link[rel=manifest]')) {
     navigator.serviceWorker.register('sw.js').catch(function () {});

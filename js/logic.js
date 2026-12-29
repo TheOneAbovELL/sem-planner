@@ -32,6 +32,8 @@
   function defaultState() {
     return {
       version: 1,
+      saved: 0,
+      backedUp: 0,
       branch: null,
       name: '',
       start: SEM.SEMESTER.start,
