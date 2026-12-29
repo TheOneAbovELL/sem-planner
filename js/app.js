@@ -1,0 +1,555 @@
+/* Screens and interaction. */
+(function () {
+  'use strict';
+  var SEM = window.SEM, L = window.Logic;
+  var KEY = 'semsix.v1';
+  var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var TABS = [['today', 'Today'], ['week', 'Week'], ['attendance', 'Attendance'], ['planner', 'Planner'], ['courses', 'Courses']];
+
+  var storageWorks = true;
+  var state = load();
+  var ui = { selected: null, month: null, weekDay: null, skipFrom: '', skipTo: '', taskFilter: 'open' };
+  var main = document.getElementById('main');
+
+  /* ---------- storage and helpers ---------- */
+  function load() {
+    try { return L.normalise(JSON.parse(localStorage.getItem(KEY))); }
+    catch (e) { return L.defaultState(); }
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); storageWorks = true; }
+    catch (e) { storageWorks = false; toast('This browser is blocking storage, so changes will be lost when you close it.'); }
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+  }
+  function today() { return L.iso(new Date()); }
+  function nice(date, long) {
+    var d = L.parse(date);
+    return long ? DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()]
+      : DAYS[d.getDay()].slice(0, 3) + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3);
+  }
+  function daysBetween(a, b) { return Math.round((L.parse(b) - L.parse(a)) / 86400000); }
+  function course(id) { return SEM.COURSES[id]; }
+  function title(id) { return id === 'OE3' && state.elective ? 'Open Elective III: ' + state.elective : course(id).title; }
+  function short(id) { return id === 'OE3' && state.elective ? state.elective : course(id).short; }
+  function branch() { return SEM.BRANCHES[state.branch]; }
+  function pct(v) { return v == null ? '–' : (Math.round(v * 10) / 10) + '%'; }
+  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 'es'); }
+  function cls(id) { return 'c' + course(id).color; }
+
+  var toastTimer;
+  function toast(msg) {
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 3200);
+  }
+
+  function download(name, mime, text) {
+    if (window.AndroidApp) { window.AndroidApp.save(name, mime, text); return; }
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: mime }));
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
+  function adviceText(s) {
+    var a = L.advice(s.attended, s.held, state.target);
+    if (a.status === 'none') return 'No classes marked yet';
+    if (a.status === 'safe') return a.skip ? 'You can miss ' + plural(a.skip, 'class') : 'On the line: do not miss the next one';
+    return a.need === Infinity ? state.target + '% is no longer possible' : 'Attend the next ' + plural(a.need, 'class');
+  }
+  function statusOf(s) { return L.advice(s.attended, s.held, state.target).status; }
+
+  /* ---------- shared pieces ---------- */
+  function markButtons(x) {
+    var m = state.marks[x.key];
+    return '<div class="marks" role="group" aria-label="Attendance for ' + esc(short(x.course)) + '">' +
+      [['P', 'Present'], ['A', 'Absent'], ['C', 'Cancelled']].map(function (o) {
+        return '<button type="button" class="mark mark-' + o[0] + '" aria-pressed="' + (m === o[0]) + '" data-act="mark" data-key="' + esc(x.key) + '" data-v="' + o[0] + '">' + o[1] + '</button>';
+      }).join('') + '</div>';
+  }
+
+  function classRow(x, opts) {
+    var t = L.timesOf(x);
+    return '<li class="class ' + cls(x.course) + (opts.now === x.key ? ' is-now' : '') + '">' +
+      '<div class="when"><b>' + t.start + '</b><span>' + t.end + '</span></div>' +
+      '<div class="what"><a href="#course/' + x.course + '">' + esc(title(x.course)) + '</a>' +
+      '<p>' + (x.course === 'OE3' && !state.elective ? '<a href="#settings">Choose your elective</a> to see room and faculty' : esc(L.roomOf(state, x.course)) + ', ' + esc(L.teacherOf(state, x.course))) + (x.extra ? ' (extra class)' : '') + '</p>' +
+      (opts.mark ? markButtons(x) : '') +
+      (x.extra ? '<button type="button" class="link" data-act="remove-extra" data-id="' + esc(x.id) + '">Remove extra class</button>' : '') +
+      '</div></li>';
+  }
+
+  function classList(date, opts) {
+    var list = L.sessionsOn(state, date);
+    if (!list.length) {
+      var why = state.holidays[date] !== undefined ? 'Holiday: ' + (state.holidays[date] || 'no classes') + '.'
+        : date < state.start ? 'Classes have not started yet.'
+          : date > state.end ? 'The semester is over.' : 'No classes on this day.';
+      return '<p class="empty">' + esc(why) + '</p>';
+    }
+    return '<ul class="classes">' + list.map(function (x) { return classRow(x, opts); }).join('') + '</ul>';
+  }
+
+  /* The day drawn as its seven periods, with a marker at the current time. */
+  function rail(date) {
+    var list = L.sessionsOn(state, date);
+    var cols = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 6, 6: 7, 7: 8 };
+    var html = SEM.PERIODS.map(function (p) { return '<span class="slot" style="grid-column:' + cols[p.n] + '">' + p.start + '</span>'; }).join('') +
+      '<span class="lunch" style="grid-column:5">Lunch</span>';
+    html += list.map(function (x) {
+      var end = Math.min(x.period + x.len - 1, 7);
+      return '<a class="block ' + cls(x.course) + '" href="#course/' + x.course + '" style="grid-column:' + cols[x.period] + ' / ' + (cols[end] + 1) + '" title="' + esc(title(x.course)) + '">' + esc(short(x.course)) + '</a>';
+    }).join('');
+    var now = new Date(), mins = now.getHours() * 60 + now.getMinutes(), marker = '';
+    if (date === today() && mins >= 540 && mins <= 1010) {
+      var edges = [540, 600, 660, 720, 770, 840, 900, 960, 1020], widths = [1, 1, 1, 1, 0.45, 1, 1, 1], x = 0;
+      for (var i = 0; i < widths.length; i++) {
+        var done = Math.min(1, Math.max(0, (mins - edges[i]) / (edges[i + 1] - edges[i])));
+        x += widths[i] * done;
+      }
+      marker = '<i class="now-line" style="left:' + (x / 7.45 * 100) + '%"></i>';
+    }
+    return '<div class="rail-scroll"><div class="rail">' + html + marker + '</div></div>';
+  }
+
+  /* ---------- screens ---------- */
+  function viewToday() {
+    var date = today(), preview = false;
+    if (date < state.start) { date = state.start; preview = true; }
+    var list = L.sessionsOn(state, date);
+    var now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
+    var current = null, next = null;
+    if (!preview) list.forEach(function (x) {
+      var t = L.timesOf(x);
+      if (mins >= L.minutes(t.start) && mins < L.minutes(t.end)) current = x;
+      else if (!next && mins < L.minutes(t.start)) next = x;
+    });
+
+    var headline, sub;
+    if (preview) {
+      var n = daysBetween(today(), state.start);
+      headline = 'Classes start in ' + n + (n === 1 ? ' day' : ' days');
+      sub = 'First day: ' + nice(state.start, true) + '.';
+    } else if (current) {
+      headline = title(current.course);
+      sub = 'On now until ' + L.timesOf(current).end + ' in ' + L.roomOf(state, current.course) + '.';
+    } else if (next) {
+      var wait = L.minutes(L.timesOf(next).start) - mins;
+      headline = title(next.course);
+      sub = 'Next, at ' + L.timesOf(next).start + ' in ' + L.roomOf(state, next.course) + (wait <= 90 ? ', in ' + wait + ' minutes.' : '.');
+    } else {
+      headline = list.length ? 'Done for the day' : 'No classes today';
+      var d = L.addDays(date, 1), guard = 0;
+      while (d <= state.end && !L.sessionsOn(state, d).length && guard++ < 40) d = L.addDays(d, 1);
+      sub = d <= state.end ? 'Next classes on ' + nice(d, true) + '.' : 'The semester timetable has ended.';
+    }
+
+    var low = branch().courses.filter(function (c) { return statusOf(L.stats(state, c)) === 'short'; });
+    var due = state.tasks.filter(function (t) { return !t.done && t.date && daysBetween(today(), t.date) <= 7; })
+      .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    var unmarked = L.unmarkedBefore(state, today()).length;
+
+    return '<header class="hero"><p class="date">' + nice(today(), true) + (state.name ? ', ' + esc(state.name) : '') + '</p>' +
+      '<h1>' + esc(headline) + '</h1><p>' + esc(sub) + '</p></header>' +
+      rail(date) +
+      '<section><h2>' + (preview ? nice(date, true) : 'Today’s classes') + '</h2>' + classList(date, { mark: !preview, now: current && current.key }) + '</section>' +
+      (unmarked ? '<p class="notice">' + plural(unmarked, 'earlier class') + ' not marked. <a href="#planner">Open the calendar to mark them</a>, or <button type="button" class="link" data-act="mark-past">mark all as present</button>.</p>' : '') +
+      (low.length ? '<section><h2>Below ' + state.target + '%</h2><ul class="plain">' + low.map(function (c) {
+        var s = L.stats(state, c);
+        return '<li class="bad"><a href="#attendance">' + esc(title(c)) + '</a> ' + pct(s.pct) + '. ' + adviceText(s) + '.</li>';
+      }).join('') + '</ul></section>' : '') +
+      '<section><h2>Due in the next 7 days</h2>' + (due.length ? taskList(due) : '<p class="empty">Nothing due. <a href="#planner">Add an assignment or exam</a>.</p>') + '</section>';
+  }
+
+  function viewWeek() {
+    var week = branch().week;
+    var todayDay = new Date().getDay();
+    if (!ui.weekDay) ui.weekDay = todayDay >= 1 && todayDay <= 5 ? todayDay : 1;
+    var cell = function (s) {
+      var c = s[1];
+      return '<a class="block ' + cls(c) + '" href="#course/' + c + '"><b>' + esc(short(c)) + '</b><span>' + esc(L.roomOf(state, c)) + '</span></a>';
+    };
+    var grid = '<div class="grid-wrap"><table class="grid"><thead><tr><th scope="col">Day</th>' + SEM.PERIODS.map(function (p) {
+      return (p.n === 5 ? '<th scope="col" class="lunch-col">Lunch</th>' : '') + '<th scope="col">' + p.start + '<small>' + p.end + '</small></th>';
+    }).join('') + '</tr></thead><tbody>' + [1, 2, 3, 4, 5].map(function (d) {
+      var row = '<tr' + (d === todayDay ? ' class="is-today"' : '') + '><th scope="row">' + DAYS[d] + '</th>', p = 1;
+      while (p <= 7) {
+        if (p === 5) row += '<td class="lunch-col"></td>';
+        var s = week[d].filter(function (x) { return x[0] === p; })[0];
+        var len = s ? s[2] || 1 : 1;
+        row += '<td' + (len > 1 ? ' colspan="' + len + '"' : '') + '>' + (s ? cell(s) : '') + '</td>';
+        p += len;
+      }
+      return row + '</tr>';
+    }).join('') + '</tbody></table></div>';
+
+    var daily = '<div class="day-view"><div class="segmented">' + [1, 2, 3, 4, 5].map(function (d) {
+      return '<button type="button" data-act="weekday" data-v="' + d + '" aria-pressed="' + (ui.weekDay === d) + '">' + DAYS[d].slice(0, 3) + '</button>';
+    }).join('') + '</div><ul class="classes">' + week[ui.weekDay].map(function (s) {
+      return classRow({ period: s[0], course: s[1], len: s[2] || 1, key: '' }, {});
+    }).join('') + '</ul></div>';
+
+    return '<header class="page"><h1>Weekly timetable</h1><p>' + esc(branch().name) + ', lectures in ' + branch().room + ', labs in CC-1. Effective from 5 January 2027.</p></header>' +
+      '<div class="toolbar"><button type="button" data-act="ics">Add classes to my calendar</button>' +
+      (window.AndroidApp ? '' : '<button type="button" data-act="print">Print</button>') + '</div>' + grid + daily;
+  }
+
+  function viewAttendance() {
+    var ids = branch().courses, all = { a: 0, h: 0 };
+    var rows = ids.map(function (c) {
+      var s = L.stats(state, c), p = L.projection(state, c, today()), o = state.opening[c] || {};
+      all.a += s.attended; all.h += s.held;
+      var end = p.possible ? 'Attend ' + p.must + ' of the ' + p.left + ' left to finish at ' + state.target + '%' : 'Cannot reach ' + state.target + '%: only ' + p.left + ' left';
+      return '<li class="att ' + cls(c) + '"><div class="att-head"><a href="#course/' + c + '">' + esc(title(c)) + '</a><b class="' + statusOf(s) + '">' + pct(s.pct) + '</b></div>' +
+        '<div class="bar" aria-hidden="true"><i style="width:' + (s.pct || 0) + '%"></i><em style="left:' + state.target + '%"></em></div>' +
+        '<p>' + s.attended + ' of ' + s.held + ' attended. ' + adviceText(s) + '.</p><p class="muted">' + (p.left ? end + '.' : 'No classes left.') + '</p>' +
+        '<details data-id="open-' + c + '"><summary>Add classes marked elsewhere</summary><form data-form="opening" data-course="' + c + '" class="inline">' +
+        '<label>Attended<input type="number" min="0" max="999" name="attended" value="' + esc(o.attended || 0) + '"></label>' +
+        '<label>Held<input type="number" min="0" max="999" name="held" value="' + esc(o.held || 0) + '"></label><button>Save</button></form></details></li>';
+    }).join('');
+    var overall = all.h ? all.a / all.h * 100 : null;
+
+    var sim = '';
+    if (ui.skipFrom) {
+      var to = ui.skipTo && ui.skipTo >= ui.skipFrom ? ui.skipTo : ui.skipFrom;
+      var res = L.simulate(state, ui.skipFrom, to).filter(function (r) { return r.missed; });
+      sim = res.length ? '<table class="sim"><thead><tr><th>Course</th><th>Missed</th><th>Now</th><th>After</th></tr></thead><tbody>' + res.map(function (r) {
+        return '<tr><td>' + esc(short(r.course)) + '</td><td>' + r.missed + '</td><td>' + pct(r.before) + '</td><td class="' + (r.after < state.target ? 'short' : 'safe') + '">' + pct(r.after) + '</td></tr>';
+      }).join('') + '</tbody></table>' : '<p class="empty">No unmarked classes in those dates.</p>';
+    }
+
+    return '<header class="page"><h1>Attendance</h1><p>Overall ' + pct(overall) + ' (' + all.a + ' of ' + all.h + '). Target ' + state.target + '% in each course.</p></header>' +
+      '<ul class="att-list">' + rows + '</ul>' +
+      '<section><h2>Check before you skip</h2><form data-form="skip" class="inline"><label>From<input type="date" name="from" required value="' + ui.skipFrom + '" min="' + state.start + '" max="' + state.end + '"></label>' +
+      '<label>To<input type="date" name="to" value="' + ui.skipTo + '" min="' + state.start + '" max="' + state.end + '"></label><button>Show effect</button></form>' + sim + '</section>';
+  }
+
+  function taskList(tasks) {
+    return '<ul class="tasks">' + tasks.map(function (t) {
+      var late = !t.done && t.date && t.date < today();
+      return '<li class="' + (t.done ? 'done' : '') + '"><label><input type="checkbox" data-change="task-done" data-id="' + esc(t.id) + '"' + (t.done ? ' checked' : '') + '><span>' + esc(t.title) + '</span></label>' +
+        '<small class="' + (late ? 'short' : '') + '">' + esc(t.type) + (t.course && course(t.course) ? ', ' + esc(short(t.course)) : '') + (t.date ? ', ' + nice(t.date) : '') + (late ? ', overdue' : '') + '</small>' +
+        '<button type="button" class="link" data-act="task-delete" data-id="' + esc(t.id) + '">Delete</button></li>';
+    }).join('') + '</ul>';
+  }
+
+  function courseOptions(selected, blank) {
+    return (blank ? '<option value="">' + blank + '</option>' : '') + branch().courses.map(function (c) {
+      return '<option value="' + c + '"' + (c === selected ? ' selected' : '') + '>' + esc(short(c)) + '</option>';
+    }).join('');
+  }
+
+  function viewPlanner() {
+    if (!ui.selected) ui.selected = today() < state.start ? state.start : today() > state.end ? state.end : today();
+    if (!ui.month) ui.month = ui.selected.slice(0, 7);
+    var first = L.parse(ui.month + '-01'), count = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+    var offset = (first.getDay() + 6) % 7, cells = '';
+    for (var i = 0; i < offset; i++) cells += '<span></span>';
+    for (var d = 1; d <= count; d++) {
+      var date = ui.month + '-' + String(d).padStart(2, '0');
+      var sessions = L.sessionsOn(state, date);
+      var missing = date < today() && sessions.some(function (x) { return !state.marks[x.key]; });
+      var absent = sessions.some(function (x) { return state.marks[x.key] === 'A'; });
+      var tasks = state.tasks.filter(function (t) { return t.date === date && !t.done; }).length;
+      var classes = [state.holidays[date] !== undefined ? 'holiday' : '', date === today() ? 'today' : '', sessions.length ? '' : 'off', missing ? 'missing' : '', absent ? 'absent' : ''].join(' ');
+      var label = nice(date, true) + ', ' + sessions.length + ' classes' + (tasks ? ', ' + tasks + ' due' : '') + (state.holidays[date] !== undefined ? ', holiday' : '') + (missing ? ', not marked' : '') + (absent ? ', absent' : '');
+      cells += '<button type="button" class="' + classes + '" data-act="select" data-date="' + date + '" aria-pressed="' + (date === ui.selected) + '" aria-label="' + label + '">' + d + (tasks ? '<i>' + tasks + '</i>' : '') + '</button>';
+    }
+    var sel = ui.selected, holiday = state.holidays[sel] !== undefined;
+    var dayTasks = state.tasks.filter(function (t) { return t.date === sel; });
+    var upcoming = state.tasks.filter(function (t) { return ui.taskFilter === 'open' ? !t.done : t.done; })
+      .sort(function (a, b) { return (a.date || '9999') < (b.date || '9999') ? -1 : 1; });
+
+    return '<header class="page"><h1>Planner</h1><p>Pick a day to mark attendance, add a holiday or plan work.</p></header>' +
+      '<div class="planner"><section class="calendar"><div class="cal-head"><button type="button" data-act="month" data-v="-1" aria-label="Previous month">‹</button><h2>' + MONTHS[first.getMonth()] + ' ' + first.getFullYear() + '</h2><button type="button" data-act="month" data-v="1" aria-label="Next month">›</button></div>' +
+      '<div class="cal">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (x) { return '<b>' + x + '</b>'; }).join('') + cells + '</div>' +
+      '<p class="muted legend"><span class="key missing"></span>Not marked <span class="key absent"></span>Absent <span class="key holiday"></span>Holiday</p></section>' +
+      '<section class="day"><h2>' + nice(sel, true) + '</h2>' + classList(sel, { mark: sel <= today() }) +
+      (dayTasks.length ? '<h3>Planned</h3>' + taskList(dayTasks) : '') +
+      '<details data-id="day-tools"><summary>Change this day</summary>' +
+      (holiday ? '<button type="button" data-act="unholiday">Remove holiday</button>'
+        : '<form data-form="holiday" class="inline"><label>Holiday name<input name="name" maxlength="60" placeholder="Holi"></label><button>Make it a holiday</button></form>') +
+      '<form data-form="follows" class="inline"><label>Run the timetable of<select name="day"><option value="">The usual day</option>' + [1, 2, 3, 4, 5].map(function (n) {
+        return '<option value="' + n + '"' + (Number(state.follows[sel]) === n ? ' selected' : '') + '>' + DAYS[n] + '</option>';
+      }).join('') + '</select></label><button>Apply</button></form>' +
+      '<form data-form="extra" class="inline"><label>Extra class<select name="course">' + courseOptions() + '</select></label><label>Period<select name="period">' + SEM.PERIODS.map(function (p) { return '<option value="' + p.n + '">' + p.start + '</option>'; }).join('') + '</select></label><button>Add class</button></form></details></section></div>' +
+      '<section><h2>Add work</h2><form data-form="task" class="task-form"><label class="wide">What<input name="title" required maxlength="140" placeholder="ML assignment 1"></label>' +
+      '<label>Type<select name="type"><option>Assignment</option><option>Quiz</option><option>Exam</option><option>Lab file</option><option>Study</option><option>Project</option><option>Other</option></select></label>' +
+      '<label>Course<select name="course">' + courseOptions('', 'None') + '</select></label><label>Due<input type="date" name="date" value="' + sel + '"></label><button class="primary">Add</button></form></section>' +
+      '<section><div class="segmented"><button type="button" data-act="filter" data-v="open" aria-pressed="' + (ui.taskFilter === 'open') + '">To do</button><button type="button" data-act="filter" data-v="done" aria-pressed="' + (ui.taskFilter === 'done') + '">Done</button></div>' +
+      (upcoming.length ? taskList(upcoming) : '<p class="empty">' + (ui.taskFilter === 'open' ? 'Nothing to do. Add work above.' : 'Nothing finished yet.') + '</p>') + '</section>';
+  }
+
+  function topicProgress(c) {
+    var total = 0, done = 0;
+    course(c).modules.forEach(function (m, i) {
+      m.topics.forEach(function (t, j) { total++; if (state.topics[c + '.' + i + '.' + j]) done++; });
+    });
+    return { total: total, done: done };
+  }
+
+  function viewCourses() {
+    var credits = branch().courses.reduce(function (n, c) { return n + course(c).credits; }, 0);
+    return '<header class="page"><h1>Courses</h1><p>' + branch().courses.length + ' courses, ' + credits + ' credits on the timetable. <a href="#faculty">Faculty list</a></p></header><ul class="course-list">' +
+      branch().courses.map(function (c) {
+        var k = course(c), p = topicProgress(c);
+        return '<li class="' + cls(c) + '"><a href="#course/' + c + '"><h2>' + esc(title(c)) + '</h2><p>' + k.code + ', ' + k.credits + ' credits, ' + k.category.toLowerCase() + '</p><p>' + esc(L.teacherOf(state, c)) + '</p>' +
+          (p.total ? '<p class="muted">' + p.done + ' of ' + p.total + ' topics covered</p>' : '') + '</a></li>';
+      }).join('') + '</ul>';
+  }
+
+  function viewCourse(c) {
+    var k = course(c), s = L.stats(state, c), p = topicProgress(c);
+    var slots = [];
+    [1, 2, 3, 4, 5].forEach(function (d) {
+      branch().week[d].forEach(function (x) { if (x[1] === c) slots.push(DAYS[d] + ' ' + L.timesOf({ period: x[0], len: x[2] || 1 }).start); });
+    });
+    var scores = state.scores[c] || {}, got = 0, outOf = 0;
+    k.evaluation.forEach(function (e, i) { if (scores[i] !== undefined && scores[i] !== '') { got += Number(scores[i]); outOf += e.max; } });
+    var list = function (h, items, tag) {
+      return items.length ? '<section><h2>' + h + '</h2><' + tag + '>' + items.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</' + tag + '></section>' : '';
+    };
+
+    return '<p class="back"><a href="#courses">All courses</a></p><header class="page course-head ' + cls(c) + '"><h1>' + esc(title(c)) + '</h1>' +
+      '<p>' + k.code + ', ' + k.type.toLowerCase() + ', ' + k.credits + ' credits, ' + k.category.toLowerCase() + '</p></header>' +
+      '<dl class="facts"><dt>Taught by</dt><dd>' + esc(L.teacherOf(state, c)) + '</dd><dt>Room</dt><dd>' + esc(L.roomOf(state, c)) + '</dd><dt>Classes</dt><dd>' + slots.join(', ') + '</dd>' +
+      '<dt>Attendance</dt><dd>' + pct(s.pct) + ' (' + s.attended + ' of ' + s.held + ')</dd>' + (k.prereq ? '<dt>Before this</dt><dd>' + esc(k.prereq) + '</dd>' : '') + '</dl>' +
+      (k.note ? '<p class="notice">' + esc(k.note) + '</p>' : '') +
+      (k.modules.length ? '<section><h2>Syllabus</h2><p class="muted">' + p.done + ' of ' + p.total + ' topics covered. Tick them off as you study.</p>' + k.modules.map(function (m, i) {
+        var done = m.topics.filter(function (t, j) { return state.topics[c + '.' + i + '.' + j]; }).length;
+        return '<details class="module" data-id="m-' + c + i + '"' + (i === 0 ? ' open' : '') + '><summary><span>Module ' + (i + 1) + ': ' + esc(m.title) + '</span><small>' + (m.hours ? m.hours + ' hours' : m.labs + ' labs') + ', ' + done + '/' + m.topics.length + '</small></summary><ul>' +
+          m.topics.map(function (t, j) {
+            var id = c + '.' + i + '.' + j;
+            return '<li><label><input type="checkbox" data-change="topic" data-id="' + id + '"' + (state.topics[id] ? ' checked' : '') + '><span>' + esc(t) + '</span></label></li>';
+          }).join('') + '</ul></details>';
+      }).join('') + '</section>' : '') +
+      (k.evaluation.length ? '<section><h2>Marks</h2><form data-form="scores" data-course="' + c + '"><table class="scores"><tbody>' + k.evaluation.map(function (e, i) {
+        return '<tr><td><label for="s' + i + '">' + esc(e.name) + '</label></td><td><input id="s' + i + '" name="' + i + '" type="number" step="0.5" min="0" max="' + e.max + '" value="' + esc(scores[i] === undefined ? '' : scores[i]) + '"></td><td>/ ' + e.max + '</td></tr>';
+      }).join('') + '</tbody></table><button>Save marks</button>' + (outOf ? '<p>' + got + ' out of ' + outOf + ' so far.</p>' : '') + '</form></section>' : '') +
+      list('Course outcomes', k.outcomes, 'ol') + list('Objectives', k.objectives, 'ul') + list('Textbooks', k.textbooks, 'ul') + list('Reference books', k.references, 'ul') +
+      '<section><h2>My notes</h2><textarea data-change="note" data-id="' + c + '" rows="5" aria-label="Notes for ' + esc(k.title) + '" placeholder="Links, important questions, what the professor stressed">' + esc(state.notes[c] || '') + '</textarea></section>';
+  }
+
+  function viewFaculty() {
+    var b = branch(), seen = {};
+    b.courses.forEach(function (c) {
+      var codes = c === 'OE3' ? (L.electiveOf(state) ? [L.electiveOf(state).faculty] : []) : b.teachers[c].split(' / ');
+      codes.forEach(function (f) { (seen[f] = seen[f] || []).push(c); });
+    });
+    return '<p class="back"><a href="#courses">All courses</a></p><header class="page"><h1>Faculty</h1><p>Who teaches ' + state.branch + ' 6th semester, as listed in the timetable.</p></header><ul class="faculty">' +
+      Object.keys(seen).map(function (f) {
+        return '<li><h2>' + esc(SEM.FACULTY[f]) + '</h2><p>Initials ' + f + '</p><p>' + seen[f].map(function (c) { return '<a href="#course/' + c + '">' + esc(short(c)) + '</a>'; }).join(', ') + '</p></li>';
+      }).join('') + '</ul>';
+  }
+
+  function viewSettings() {
+    var opt = function (v, label, cur) { return '<option value="' + v + '"' + (String(cur) === String(v) ? ' selected' : '') + '>' + label + '</option>'; };
+    var holidays = Object.keys(state.holidays).sort();
+    return '<header class="page"><h1>Settings</h1><p>Everything is stored on this device only. Nothing is sent anywhere.</p></header>' +
+      '<form data-form="settings" class="settings">' +
+      '<label>Your name<input name="name" maxlength="40" value="' + esc(state.name) + '"></label>' +
+      '<label>Branch<select name="branch">' + opt('CSE', 'CSE', state.branch) + opt('AIML', 'AI and ML', state.branch) + '</select></label>' +
+      '<label>Open Elective III<select name="elective">' + opt('', 'Not chosen', state.elective) + SEM.ELECTIVES.map(function (e) { return opt(e.code, e.code + ' (' + SEM.FACULTY[e.faculty] + ', ' + e.room + ')', state.elective); }).join('') + '</select></label>' +
+      '<label>First day of classes<input type="date" name="start" required value="' + state.start + '"></label>' +
+      '<label>Last day of classes<input type="date" name="end" required value="' + state.end + '"></label>' +
+      '<label>Attendance target (%)<input type="number" name="target" min="1" max="100" required value="' + state.target + '"></label>' +
+      '<label>A 3-hour lab counts as<select name="labCount">' + opt('periods', '3 classes', state.labCount) + opt('sessions', '1 class', state.labCount) + '</select></label>' +
+      '<label>Appearance<select name="theme">' + opt('auto', 'Match device', state.theme) + opt('light', 'Light', state.theme) + opt('dark', 'Dark', state.theme) + '</select></label>' +
+      '<button class="primary">Save settings</button></form>' +
+      '<section><h2>Holidays</h2><p class="muted">The end date and holidays are yours to set; check them against the academic calendar. Add more from the Planner.</p>' +
+      (holidays.length ? '<ul class="plain">' + holidays.map(function (d) { return '<li>' + nice(d) + ' ' + esc(state.holidays[d]) + ' <button type="button" class="link" data-act="drop-holiday" data-date="' + esc(d) + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="empty">No holidays added.</p>') + '</section>' +
+      '<section><h2>Backup</h2><p>Save a copy of your attendance and plans, or move them to another device.</p><div class="toolbar"><button type="button" data-act="export">Save backup</button><label class="button">Restore from file<input type="file" accept=".json,application/json" data-change="import" hidden></label></div></section>' +
+      '<section><h2>Get the app</h2><p>On a phone, open this site in the browser and choose “Add to Home screen” or “Install app”. It then works without internet.</p>' +
+      (installPrompt ? '<button type="button" class="primary" data-act="install">Install on this device</button>' : '') +
+      '<p><a href="https://github.com/TheOneAbovELL/bit-patna-sem6-planner/releases/latest" target="_blank" rel="noopener">Download the Android app or the single-file version</a></p></section>' +
+      '<section><h2>Start over</h2><button type="button" class="danger" data-act="reset">Erase my data</button></section>';
+  }
+
+  function viewSetup() {
+    return '<div class="setup"><h1>Your 6th semester, in one place</h1><p>Timetable, attendance, syllabus and deadlines for BIT Mesra, Patna Campus, Spring 2027.</p>' +
+      '<form data-form="setup"><label>Your name (optional)<input name="name" maxlength="40" autocomplete="given-name"></label>' +
+      '<fieldset><legend>Choose your branch</legend>' + Object.keys(SEM.BRANCHES).map(function (b) {
+        return '<label class="choice"><input type="radio" name="branch" value="' + b + '" required><span><b>' + b + '</b>' + SEM.BRANCHES[b].name + '</span></label>';
+      }).join('') + '</fieldset><button class="primary">Open my timetable</button></form>' +
+      '<p class="muted">Your data stays on this device.</p></div>';
+  }
+
+  /* ---------- rendering ---------- */
+  function route() {
+    var parts = location.hash.slice(1).split('/');
+    return { name: parts[0] || 'today', arg: parts[1] };
+  }
+
+  function render() {
+    var r = route();
+    document.documentElement.dataset.theme = state.theme;
+    var nav = document.getElementById('nav');
+    var open = {};
+    main.querySelectorAll('details[data-id]').forEach(function (d) { open[d.dataset.id] = d.open; });
+    if (!state.branch) {
+      nav.hidden = true;
+      main.innerHTML = viewSetup();
+      return;
+    }
+    nav.hidden = false;
+    var views = { today: viewToday, week: viewWeek, attendance: viewAttendance, planner: viewPlanner, courses: viewCourses, faculty: viewFaculty, settings: viewSettings };
+    var name = r.name, html;
+    if (name === 'course' && branch().courses.indexOf(r.arg) >= 0) { html = viewCourse(r.arg); name = 'courses'; }
+    else { if (!views[name]) name = 'today'; html = views[name](); if (name === 'faculty') name = 'courses'; }
+    main.innerHTML = html;
+    main.querySelectorAll('details[data-id]').forEach(function (d) { if (d.dataset.id in open) d.open = open[d.dataset.id]; });
+    nav.querySelectorAll('a').forEach(function (a) {
+      if (a.dataset.tab === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+  }
+
+  function commit() { save(); render(); }
+
+  /* ---------- actions ---------- */
+  var actions = {
+    mark: function (el) {
+      var k = el.dataset.key;
+      if (state.marks[k] === el.dataset.v) delete state.marks[k]; else state.marks[k] = el.dataset.v;
+      commit();
+      var again = main.querySelector('[data-key="' + CSS.escape(k) + '"][data-v="' + el.dataset.v + '"]');
+      if (again) again.focus({ preventScroll: true });
+    },
+    'mark-past': function () {
+      var list = L.unmarkedBefore(state, today());
+      if (!confirm('Mark ' + list.length + ' earlier classes as present?')) return;
+      list.forEach(function (x) { state.marks[x.key] = 'P'; });
+      commit();
+    },
+    weekday: function (el) { ui.weekDay = Number(el.dataset.v); render(); },
+    print: function () { window.print(); },
+    ics: function () {
+      var stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+      download('sem6-' + state.branch.toLowerCase() + '.ics', 'text/calendar', L.toICS(state, stamp));
+      toast('Calendar file saved. Open it to add the classes with 10 minute reminders.');
+    },
+    select: function (el) { ui.selected = el.dataset.date; render(); },
+    month: function (el) {
+      var d = L.parse(ui.month + '-01');
+      d.setMonth(d.getMonth() + Number(el.dataset.v));
+      ui.month = L.iso(d).slice(0, 7);
+      render();
+    },
+    filter: function (el) { ui.taskFilter = el.dataset.v; render(); },
+    unholiday: function () { delete state.holidays[ui.selected]; commit(); },
+    'drop-holiday': function (el) { delete state.holidays[el.dataset.date]; commit(); },
+    'remove-extra': function (el) {
+      state.extras = state.extras.filter(function (x) { return x.id !== el.dataset.id; });
+      Object.keys(state.marks).forEach(function (k) { if (k.split('|')[1] === 'x' + el.dataset.id) delete state.marks[k]; });
+      commit();
+    },
+    'task-delete': function (el) {
+      if (!confirm('Delete this item?')) return;
+      state.tasks = state.tasks.filter(function (t) { return t.id !== el.dataset.id; });
+      commit();
+    },
+    export: function () { download('sem6-backup-' + today() + '.json', 'application/json', JSON.stringify(state, null, 2)); },
+    install: function () { if (installPrompt) installPrompt.prompt(); },
+    reset: function () {
+      if (!confirm('Erase all attendance, plans, marks and notes on this device? This cannot be undone.')) return;
+      state = L.defaultState();
+      location.hash = '';
+      commit();
+    }
+  };
+
+  var forms = {
+    setup: function (f) { state.branch = f.get('branch'); state.name = f.get('name').trim(); location.hash = 'today'; },
+    opening: function (f, el) {
+      var held = Math.max(0, parseInt(f.get('held'), 10) || 0), att = Math.max(0, parseInt(f.get('attended'), 10) || 0);
+      if (att > held) { toast('Attended cannot be more than held.'); return false; }
+      state.opening[el.dataset.course] = { held: held, attended: att };
+      toast('Saved.');
+    },
+    skip: function (f) { ui.skipFrom = f.get('from'); ui.skipTo = f.get('to'); },
+    holiday: function (f) { state.holidays[ui.selected] = f.get('name').trim(); },
+    follows: function (f) { if (f.get('day')) { state.follows[ui.selected] = Number(f.get('day')); delete state.holidays[ui.selected]; } else delete state.follows[ui.selected]; },
+    extra: function (f) {
+      state.extras.push({ id: Date.now().toString(36), date: ui.selected, course: f.get('course'), period: Number(f.get('period')) });
+      toast('Extra class added.');
+    },
+    task: function (f) {
+      var t = f.get('title').trim();
+      if (!t) return false;
+      state.tasks.push({ id: Date.now().toString(36), title: t, type: f.get('type'), course: f.get('course'), date: f.get('date'), done: false });
+      toast('Added.');
+    },
+    scores: function (f, el) {
+      var out = {};
+      f.forEach(function (v, k) { if (v !== '') out[k] = Number(v); });
+      state.scores[el.dataset.course] = out;
+      toast('Marks saved.');
+    },
+    settings: function (f) {
+      if (f.get('end') < f.get('start')) { toast('The last day must be after the first day.'); return false; }
+      ['name', 'branch', 'elective', 'start', 'end', 'labCount', 'theme'].forEach(function (k) { state[k] = String(f.get(k)).trim(); });
+      state.target = Number(f.get('target'));
+      ui.selected = ui.month = null;
+      toast('Settings saved.');
+    }
+  };
+
+  var changes = {
+    'task-done': function (el) { state.tasks.forEach(function (t) { if (t.id === el.dataset.id) t.done = el.checked; }); commit(); },
+    topic: function (el) { if (el.checked) state.topics[el.dataset.id] = 1; else delete state.topics[el.dataset.id]; commit(); },
+    note: function (el) { state.notes[el.dataset.id] = el.value; save(); },
+    import: function (el) {
+      var file = el.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var data = JSON.parse(reader.result);
+          if (!data || data.version !== 1) throw new Error('not a backup');
+          if (!confirm('Replace the data on this device with this backup?')) return;
+          state = L.normalise(data);
+          commit();
+          toast('Backup restored.');
+        } catch (e) { toast('That file is not a Sem Six backup.'); }
+      };
+      reader.readAsText(file);
+    }
+  };
+
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-act]');
+    if (el && actions[el.dataset.act]) actions[el.dataset.act](el);
+  });
+  document.addEventListener('submit', function (e) {
+    var el = e.target.closest('[data-form]');
+    if (!el) return;
+    e.preventDefault();
+    if (forms[el.dataset.form](new FormData(el), el) !== false) commit();
+  });
+  document.addEventListener('change', function (e) {
+    var el = e.target.closest('[data-change]');
+    if (el) changes[el.dataset.change](el);
+  });
+  window.addEventListener('hashchange', function () { render(); window.scrollTo(0, 0); });
+  window.addEventListener('storage', function (e) { if (e.key === KEY) { state = load(); render(); } });
+
+  var installPrompt = null;
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installPrompt = e; });
+
+  /* Keep the Today screen current. */
+  setInterval(function () { if (state.branch && route().name === 'today' && !document.hidden) render(); }, 60000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && route().name === 'today') render(); });
+
+  render();
+
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && document.querySelector('link[rel=manifest]')) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+})();
