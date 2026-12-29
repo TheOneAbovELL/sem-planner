@@ -43,7 +43,8 @@ Module wording is copied from these books, with obvious misprints corrected. Whe
 | Device | How |
 | --- | --- |
 | Android (APK) | Download `sem-planner.apk` from the [latest release](https://github.com/TheOneAbovELL/sem-planner/releases/latest) and open it. Android will ask you to allow installs from your browser. |
-| Android, iPhone, iPad | Open the site, then choose **Install app** or **Add to Home Screen**. |
+| iPhone, iPad | Open the site, tap **Share**, then **Add to Home Screen**. Do this before you start marking: the Home Screen app keeps its own data. |
+| Android (without the APK) | Open the site and choose **Install app**. |
 | Windows, macOS, Linux | Open the site in Chrome or Edge and click the install icon in the address bar. |
 | Fully offline file | Download `sem-planner.html` from the release and double-click it. |
 

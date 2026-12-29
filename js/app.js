@@ -204,8 +204,23 @@
     return open > 1 ? '<button type="button" data-act="mark-day" data-date="' + date + '">Mark all present</button>' : '';
   }
 
+  function onIOS() { return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function onAndroid() { return /Android/.test(navigator.userAgent); }
+  function installed() { return navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches; }
+
   function download(name, mime, text) {
     if (window.AndroidApp) { window.AndroidApp.save(name, mime, text); return; }
+    /* The iPhone Home Screen app has no downloads folder to drop a link into. */
+    if (onIOS() && installed() && navigator.canShare && window.File) {
+      var file = new File([text], name, { type: mime });
+      if (navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file] }).catch(function (e) { if (e.name !== 'AbortError') save_(name, mime, text); });
+        return;
+      }
+    }
+    save_(name, mime, text);
+  }
+  function save_(name, mime, text) {
     var a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: mime }));
     a.download = name;
@@ -338,7 +353,7 @@
       '<h1>' + esc(headline) + '</h1><p>' + esc(sub) + '</p>' + (current ? '<div class="progress" aria-hidden="true"><i style="width:' + done + '%"></i></div>' : '') + '</header>' + choiceNotice() +
       (hasTimetable() ? '' : '<div class="card prompt"><div><h2>Add your weekly timetable</h2><p class="muted">No 2nd semester timetable is published for Patna yet. Put in your classes once and attendance works from there.</p></div><a class="button primary" href="#week/edit">Add classes</a></div>') +
       (waiting.length ? '<a class="card waiting" href="#pending"><b>' + waiting.length + '</b><span><strong>' + (waiting.length === 1 ? 'Class waiting' : 'Classes waiting') + ' to be marked</strong><small>Since ' + nice(waiting[0].date) + '. Mark them so your percentage stays true.</small></span><span class="go">Mark now</span></a>' : '') +
-      signInNudge() + rail(date) +
+      (iosPrompt(true) || signInNudge()) + rail(date) +
       '<div class="today-grid"><div>' +
       '<section><div class="section-head"><h2>' + (preview ? nice(date, true) : 'Today’s classes') + '</h2>' + (preview ? '' : markDayButton(date)) + '</div>' + classList(date, { mark: !preview, now: current && current.key }) + '</section>' +
       '</div><div>' +
@@ -356,6 +371,31 @@
   function signInNudge() {
     if (!cloud.enabled || cloud.user() || flag(NUDGE_KEY) || !Object.keys(state.marks).length) return '';
     return '<div class="card prompt"><div><h2>Keep your attendance safe</h2><p class="muted">Sign in and it is saved to your account as well as this device, and shows up on your phone and laptop.</p></div><div class="toolbar"><a class="button primary" href="#account">Sign in</a><button type="button" data-act="nudge-off">Not now</button></div></div>';
+  }
+
+  var SHARE = '<svg viewBox="0 0 24 24" aria-label="Share"><path d="M12 3v12M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg>';
+  function iosSteps() {
+    return '<ol class="steps-list"><li>Tap Share ' + SHARE + ' in your browser.</li><li>Choose Add to Home Screen, then Add.</li><li>Open Sem Planner from its new icon.</li></ol>';
+  }
+  /* On iPhone the Home Screen app keeps its own data, so it is best added before anything is entered. */
+  function iosPrompt(dismissible) {
+    if (!onIOS() || installed() || window.AndroidApp || (dismissible && flag('semsix.ios'))) return '';
+    return '<div class="card prompt"><div><h2>Add Sem Planner to your Home Screen</h2>' + iosSteps() + '<p class="muted">Safari can clear a website’s data if you do not open it for a week. The Home Screen app is safe from that. It keeps its own data, so sign in or add it before you start marking.</p></div>' +
+      (dismissible ? '<button type="button" data-act="ios-off">Not now</button>' : '') + '</div>';
+  }
+  function getApp() {
+    var latest = 'https://github.com/TheOneAbovELL/sem-planner/releases/latest';
+    if (window.AndroidApp) return '<p>You are using the Android app.</p>';
+    if (onIOS()) {
+      return installed() ? '<p>Installed on your Home Screen. It opens full screen and works without internet.</p>'
+        : '<p>On iPhone and iPad the app is added from the browser:</p>' + iosSteps();
+    }
+    var file = '<p><a href="' + latest + '/download/sem-planner.html">Download the single-file version</a> for any computer.</p>';
+    var apk = '<p><a class="button' + (onAndroid() ? ' primary' : '') + '" href="' + latest + '/download/sem-planner.apk">Download the Android app</a></p>';
+    var web = '<p>' + (installed() ? 'Installed on this device. It works without internet.' : 'Install it from this page and it works without internet.') + '</p>' +
+      (installPrompt && !installed() ? '<button type="button" data-act="install">Install on this device</button>' : '');
+    return onAndroid() ? apk + '<p class="muted">The app adds reminders with Present and Absent buttons. Android asks you to allow installs from your browser.</p>' + web
+      : web + apk + '<p class="muted">On iPhone or iPad, open this site there and add it to the Home Screen.</p>' + file;
   }
 
   function viewPending() {
@@ -755,9 +795,7 @@
       (ui.days.length ? '<form data-form="snapshot" class="inline"><label>Go back to how things were on<select name="day">' + ui.days.map(function (d) { return '<option value="' + d + '">' + nice(d, true) + '</option>'; }).join('') + '</select></label><button>Restore that day</button></form>' : '') +
       '<p class="muted">' + (state.backedUp ? 'Last backup file: ' + nice(L.iso(new Date(state.backedUp)), true) + '.' : 'No backup file saved yet.') + '</p><div class="toolbar"><button type="button" data-act="export">Save backup</button><label class="button">Restore from file<input type="file" accept=".json,application/json" data-change="import" hidden></label></div></details>' +
       (window.AndroidApp && window.AndroidApp.remind ? '<details class="panel" data-id="set-remind"><summary>Attendance reminders</summary><p class="muted">As each class ends, a notification with Present and Absent on it, and one at 5 PM if anything is still open. They can arrive a few minutes late.</p><button type="button" data-act="reminders">' + (flag('semsix.remind') === 'off' ? 'Turn reminders on' : 'Turn reminders off') + '</button></details>' : '') +
-      '<details class="panel" data-id="set-app"><summary>Get the app</summary><p>On a phone, open this site in the browser and choose “Add to Home screen” or “Install app”. It then works without internet.</p>' +
-      (installPrompt ? '<button type="button" class="primary" data-act="install">Install on this device</button>' : '') +
-      '<p><a href="https://github.com/TheOneAbovELL/sem-planner/releases/latest" target="_blank" rel="noopener">Download the Android app or the single-file version</a></p>' +
+      '<details class="panel" data-id="set-app"><summary>Get the app</summary>' + getApp() +
       '<p class="muted"><button type="button" class="version" data-act="version">Version ' + CONFIG.version + '</button>. <button type="button" class="link" data-act="update-check">Check for a newer one</button></p></details>' +
       '<details class="panel" data-id="set-reset"><summary>Start over</summary>' + (cloud.user() ? '<p class="muted">Signs you out and clears this device. The copy in your account stays.</p>' : '') + '<button type="button" class="danger" data-act="reset">Erase data on this device</button></details>' +
       '<section class="card contact"><h2>Help and contact</h2><p class="muted">Found something wrong, or need a hand? Write to <a href="mailto:' + CONTACT + '?subject=Sem%20Planner%20' + CONFIG.version + '">' + CONTACT + '</a>.</p><button type="button" data-act="guide">How this app works</button></section>';
@@ -836,7 +874,7 @@
       '<fieldset><legend>Branch</legend>' + Object.keys(SEM.BRANCHES).map(function (b) {
         return '<label class="choice"><input type="radio" name="branch" value="' + b + '" required><span><b>' + b + '</b>' + SEM.BRANCHES[b].name + '</span></label>';
       }).join('') + '</fieldset><div class="plan-fields"></div><button class="primary">Open my timetable</button></form>' +
-      (cloud.enabled ? '<p><a href="#account">I already have an account</a></p>' : '') +
+      (cloud.enabled ? '<p><a href="#account">I already have an account</a></p>' : '') + iosPrompt(false) +
       '<p class="muted">Your data stays on this device' + (cloud.enabled ? ' unless you make an account' : '') + '.</p></div>';
   }
 
@@ -1030,6 +1068,7 @@
     'guide-close': closeGuide,
     'guide-signin': function () { closeGuide(); location.hash = 'account'; },
     'nudge-off': function () { flag(NUDGE_KEY, '1'); render(); },
+    'ios-off': function () { flag('semsix.ios', '1'); render(); },
     reminders: function () {
       var off = flag('semsix.remind') === 'off';
       flag('semsix.remind', off ? 'on' : 'off');
