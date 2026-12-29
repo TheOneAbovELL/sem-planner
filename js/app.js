@@ -754,7 +754,7 @@
       '<p class="muted">' + (ui.protected ? 'This browser has agreed not to clear it to free space.' : 'This browser may clear it if space runs low. Installing the app and saving backups protects you.') + ' Clearing browsing data still removes this copy' + (cloud.user() ? ', and signing in again brings it back.' : ', so keep a backup file.') + '</p>' +
       (ui.days.length ? '<form data-form="snapshot" class="inline"><label>Go back to how things were on<select name="day">' + ui.days.map(function (d) { return '<option value="' + d + '">' + nice(d, true) + '</option>'; }).join('') + '</select></label><button>Restore that day</button></form>' : '') +
       '<p class="muted">' + (state.backedUp ? 'Last backup file: ' + nice(L.iso(new Date(state.backedUp)), true) + '.' : 'No backup file saved yet.') + '</p><div class="toolbar"><button type="button" data-act="export">Save backup</button><label class="button">Restore from file<input type="file" accept=".json,application/json" data-change="import" hidden></label></div></details>' +
-      (window.AndroidApp && window.AndroidApp.remind ? '<details class="panel" data-id="set-remind"><summary>Attendance reminders</summary><p class="muted">A notification at 5 PM on class days that still have something unmarked.</p><button type="button" data-act="reminders">' + (flag('semsix.remind') === 'off' ? 'Turn reminders on' : 'Turn reminders off') + '</button></details>' : '') +
+      (window.AndroidApp && window.AndroidApp.remind ? '<details class="panel" data-id="set-remind"><summary>Attendance reminders</summary><p class="muted">As each class ends, a notification with Present and Absent on it, and one at 5 PM if anything is still open. They can arrive a few minutes late.</p><button type="button" data-act="reminders">' + (flag('semsix.remind') === 'off' ? 'Turn reminders on' : 'Turn reminders off') + '</button></details>' : '') +
       '<details class="panel" data-id="set-app"><summary>Get the app</summary><p>On a phone, open this site in the browser and choose “Add to Home screen” or “Install app”. It then works without internet.</p>' +
       (installPrompt ? '<button type="button" class="primary" data-act="install">Install on this device</button>' : '') +
       '<p><a href="https://github.com/TheOneAbovELL/sem-planner/releases/latest" target="_blank" rel="noopener">Download the Android app or the single-file version</a></p>' +
@@ -798,6 +798,7 @@
       var theme = state.theme;
       state = L.defaultState();
       state.theme = theme;
+      dropNotificationMarks();
       Store.clearDays();
       persist();
     }
@@ -808,7 +809,14 @@
     });
   }
 
+  /* Notification answers belong to the data being replaced, so they go with it. */
+  function dropNotificationMarks() {
+    if (!window.AndroidApp || !window.AndroidApp.marksWaiting) return;
+    try { window.AndroidApp.marksSaved(JSON.stringify(JSON.parse(window.AndroidApp.marksWaiting()).map(function (m) { return m.key; }))); } catch (e) { /* nothing was waiting */ }
+  }
+
   function wipeDevice() {
+    dropNotificationMarks();
     var last = state.saved;
     state = L.defaultState();
     state.saved = last;
@@ -861,18 +869,30 @@
     document.querySelectorAll('#nav .badge').forEach(function (b) { b.textContent = n > 99 ? '99+' : n; b.hidden = !n; });
     remind();
   }
-  /* The Android app raises the notification; it only needs to know which days still want one. */
+  /* The Android app raises the notifications; it only needs the plan for them. */
+  var lastPlan = null;
   function remind() {
     if (!window.AndroidApp || !window.AndroidApp.remind) return;
-    var days = [];
-    if (state.branch && flag('semsix.remind') !== 'off') {
-      var d = today() < state.start ? state.start : today(), guard = 0;
-      while (d <= state.end && days.length < 30 && guard++ < 90) {
-        if (L.sessionsOn(state, d).some(function (x) { return !state.marks[x.key]; })) days.push(new Date(d + 'T17:00:00').getTime());
-        d = L.addDays(d, 1);
-      }
-    }
-    window.AndroidApp.remind(days.filter(function (t) { return t > Date.now(); }).join(','));
+    var plan = state.branch && flag('semsix.remind') !== 'off' ? JSON.stringify(L.notifications(state, Date.now())) : '{}';
+    if (plan === lastPlan) return;
+    lastPlan = plan;
+    window.AndroidApp.remind(plan);
+  }
+  /* Marks given on a notification are saved here first, then cleared on the phone. */
+  function takeNotificationMarks() {
+    if (!window.AndroidApp || !window.AndroidApp.marksWaiting) return;
+    var list = [];
+    try { list = JSON.parse(window.AndroidApp.marksWaiting()); } catch (e) { return; }
+    if (!list.length || !state.branch) return;
+    var before = JSON.stringify(state), added = L.takeMarks(state, list);
+    var done = function () { window.AndroidApp.marksSaved(JSON.stringify(list.map(function (m) { return m.key; }))); };
+    if (!added) { done(); return; }
+    state.saved = Math.max(Date.now(), state.saved + 1);
+    Store.write(state, today()).then(function (ok) { if (ok) done(); });
+    scheduleSync(500);
+    refresh();
+    undoState = before;
+    toast(plural(added, 'class') + ' marked from notifications.', true);
   }
 
   /* ---------- rendering ---------- */
@@ -912,6 +932,7 @@
       nav.hidden = true;
       main.innerHTML = r.name === 'account' && cloud.enabled ? viewAccount() : viewSetup();
       restoreFocus(focus);
+      remind();
       return;
     }
     nav.hidden = false;
@@ -1315,7 +1336,9 @@
     splash.classList.add('done');
     setTimeout(function () { splash.remove(); }, 400);
   }, Math.max(0, 650 - performance.now()));
-  recover().then(function () { refreshStorageInfo(); scheduleSync(0); });
+  recover().then(function () { takeNotificationMarks(); refreshStorageInfo(); scheduleSync(0); });
+  window.addEventListener('appresume', takeNotificationMarks);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) takeNotificationMarks(); });
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && document.querySelector('link[rel=manifest]')) {
     navigator.serviceWorker.register('sw.js').catch(function () {});

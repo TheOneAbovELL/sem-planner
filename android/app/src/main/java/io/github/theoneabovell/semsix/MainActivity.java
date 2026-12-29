@@ -1,6 +1,7 @@
 package io.github.theoneabovell.semsix;
 
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -101,13 +102,22 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Days, as epoch milliseconds, on which to remind the student to mark attendance. */
+        /** The classes and evenings to raise a notification for, as JSON. */
         @JavascriptInterface
-        public void remind(final String times) {
-            runOnUiThread(() -> {
-                Reminder.save(MainActivity.this, times);
-                if (!times.isEmpty()) askToNotify();
-            });
+        public void remind(final String plan) {
+            Reminder.save(MainActivity.this, plan);
+            if (plan.length() > 2) runOnUiThread(() -> askToNotify());
+        }
+
+        /** Marks given on notifications while the app was closed. */
+        @JavascriptInterface
+        public String marksWaiting() {
+            return Reminder.waiting(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void marksSaved(final String keys) {
+            Reminder.saved(MainActivity.this, keys);
         }
 
         @JavascriptInterface
@@ -122,6 +132,21 @@ public class MainActivity extends Activity {
                 startActivityForResult(intent, SAVE);
             });
         }
+    }
+
+    /** The app lists whatever is unmarked, so its notifications can go. */
+    @Override
+    protected void onResume() {
+        super.onResume();
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (manager != null) manager.cancelAll();
+    }
+
+    /** Lets the page pick up marks given on a notification while it was away. */
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && web != null) web.evaluateJavascript("window.dispatchEvent(new Event('appresume'))", null);
     }
 
     /** Asked once, when there is first something to remind about. */

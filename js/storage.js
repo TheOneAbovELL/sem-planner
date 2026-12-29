@@ -57,13 +57,16 @@
           keys.onsuccess = function () { keys.result.sort().slice(0, -KEEP_DAYS).forEach(function (k) { s.delete(k); }); };
         });
       });
-    return database.then(function () { return true; }, function () { return local; });
+    /* Some browsers leave a database request unanswered. The working copy still counts. */
+    var waited = new Promise(function (resolve) { setTimeout(function () { resolve(local); }, 3000); });
+    return Promise.race([database.then(function () { return true; }, function () { return local; }), waited]);
   }
 
   function backup() {
-    return run('current', 'readonly', function (s) { return s.get('state'); })
+    var copy = run('current', 'readonly', function (s) { return s.get('state'); })
       .then(function (text) { return text ? JSON.parse(text) : null; })
       .catch(function () { return null; });
+    return Promise.race([copy, new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 3000); })]);
   }
 
   function days() {

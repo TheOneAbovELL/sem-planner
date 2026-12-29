@@ -298,6 +298,31 @@ test('ended classes without a mark are waiting, including today', () => {
   assert.ok(L.pending(s, '2027-01-07', 0).length > 1);
 });
 
+test('notifications cover unmarked classes that have not ended, and the days that still need one', () => {
+  const s = state({ marks: { '2027-01-05|3|WSN': 'P' } });
+  const now = new Date(2027, 0, 5, 10, 55).getTime();
+  const n = L.notifications(s, now);
+  const today = n.classes.filter((c) => c.key.startsWith('2027-01-05'));
+  assert.deepStrictEqual(today.map((c) => c.key), ['2027-01-05|2|ML', '2027-01-05|4|CG', '2027-01-05|6|ICS', '2027-01-05|7|OE3']);
+  assert.strictEqual(today[1].at, new Date(2027, 0, 5, 12, 50).getTime());
+  assert.strictEqual(today[1].title, 'Computer Graphics');
+  assert.ok(n.classes.every((c) => c.at > now - 3600000 && c.at < now + 15 * 86400000));
+  assert.ok(n.classes.length <= 60);
+  assert.strictEqual(n.days[0].at, new Date(2027, 0, 5, 17, 0).getTime());
+  assert.ok(n.days[0].keys.includes('2027-01-05|2|ML'), 'an ended, unmarked class still counts for the day');
+  assert.ok(!n.days[0].keys.includes('2027-01-05|3|WSN'));
+});
+
+test('marks from a notification never overwrite one made in the app', () => {
+  const s = state({ marks: { '2027-01-05|2|ML': 'A' } });
+  const added = L.takeMarks(s, [
+    { key: '2027-01-05|2|ML', v: 'P' }, { key: '2027-01-05|3|WSN', v: 'P' },
+    { key: '2027-01-05|4|nope', v: 'P' }, { key: 'junk', v: 'A' }, { key: '2027-01-05|4|CG', v: 'Z' }, null
+  ]);
+  assert.strictEqual(added, 1);
+  assert.deepStrictEqual(s.marks, { '2027-01-05|2|ML': 'A', '2027-01-05|3|WSN': 'P' });
+});
+
 test('a save from an older version cannot erase newer records', () => {
   const base = state({ sem: 4, marks: { '2027-01-05|1|FLAT': 'P', '2027-01-06|1|MLL': 'P' }, notes: { FLAT: 'x' } });
   const older = L.normalise({ branch: 'CSE', marks: {} });

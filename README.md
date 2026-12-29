@@ -9,7 +9,7 @@ Timetable, attendance, syllabus and planner for the **2nd, 4th and 6th semesters
 ## What it does
 
 - **Today**: the class that is on or coming next, the day at a glance, and one-tap attendance.
-- **To be marked**: every finished class without a mark stays in one list, with a count on the Today tab, until you deal with it. The Android app reminds you at 5 PM, and the calendar export adds an evening reminder.
+- **To be marked**: every finished class without a mark stays in one list, with a count on the Today tab, until you deal with it. On Android, a notification as each class ends has Present and Absent on it, with a 5 PM reminder for anything left; the calendar export adds an evening reminder.
 - **Week**: the full timetable with rooms and faculty, printable, with a calendar export that has 10 minute reminders. You can edit any day if your class changes.
 - **Attendance**: one tap to mark Present or Absent, percentage per course, how many classes you can miss or must attend, what you need to finish the semester on target, a "what if I skip these days" check, and a report you can open in a spreadsheet.
 - **Planner**: calendar, assignments and exams, holidays, extra classes and compensatory days.

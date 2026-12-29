@@ -246,6 +246,47 @@
     return out;
   }
 
+  function clock(date, time) {
+    var d = parse(date);
+    d.setMinutes(minutes(time));
+    return d.getTime();
+  }
+
+  /* What the phone should raise: one notification as each unmarked class ends over
+     the next two weeks, and an evening one on days that still have something open. */
+  function notifications(state, now) {
+    var out = { classes: [], days: [] };
+    if (!SEM.BRANCHES[state.branch]) return out;
+    var date = iso(new Date(now)), guard = 0;
+    if (date < state.start) date = state.start;
+    var last = addDays(date, 14);
+    while (date <= state.end && out.days.length < 30 && guard++ < 90) {
+      var open = sessionsOn(state, date).filter(function (x) { return !state.marks[x.key]; });
+      var evening = clock(date, '17:00');
+      if (open.length && evening > now) out.days.push({ at: evening, keys: open.map(function (x) { return x.key; }) });
+      if (date < last) open.forEach(function (x) {
+        var t = timesOf(x), at = clock(date, t.end);
+        /* One that ended within the hour may not have been delivered yet, so it stays listed. */
+        if (at <= now - 3600000 || out.classes.length >= 60) return;
+        out.classes.push({ at: at, key: x.key, title: SEM.COURSES[x.course].title, when: t.start + ' to ' + t.end });
+      });
+      date = addDays(date, 1);
+    }
+    return out;
+  }
+
+  /* Answers given on a notification. A mark already made in the app stays. */
+  function takeMarks(state, list) {
+    var added = 0;
+    (Array.isArray(list) ? list : []).forEach(function (m) {
+      var p = String(m && m.key).split('|');
+      if (p.length !== 3 || !DATE.test(p[0]) || !has(SEM.COURSES, p[2]) || (m.v !== 'P' && m.v !== 'A') || state.marks[m.key]) return;
+      state.marks[m.key] = m.v;
+      added++;
+    });
+    return added;
+  }
+
   /* An older version of the app drops what it does not know. Put that back
      before merging, so its copy cannot erase newer records. */
   function keepNewer(base, remote) {
@@ -487,7 +528,7 @@
   }
 
   return {
-    pending: pending, keepNewer: keepNewer, semOf: semOf, planOf: planOf, electivesOf: electivesOf, electiveId: electiveId, isElective: isElective,
+    pending: pending, keepNewer: keepNewer, notifications: notifications, takeMarks: takeMarks, semOf: semOf, planOf: planOf, electivesOf: electivesOf, electiveId: electiveId, isElective: isElective,
     customKey: customKey, daySlots: daySlots, hasCustomWeek: hasCustomWeek,
     eventsOn: eventsOn, eventsFrom: eventsFrom, breakOn: breakOn,
     stable: stable, coursesOf: coursesOf, weekSlots: weekSlots, missingChoices: missingChoices, lengthOf: lengthOf,
