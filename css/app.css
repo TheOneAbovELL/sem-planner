@@ -1,29 +1,33 @@
-/* Dark first: layered surfaces, one amber accent for "now", and a colour per course. */
+/* Dark first: true black with neutral layers above it, one gold accent for "now", and a colour per course.
+   Light is a soft pearl grey rather than white, with the same colours deepened. */
 :root {
-  --bg: #0b0d12; --surface: #13161e; --raised: #1b1f2a; --line: #252a37; --line-strong: #353c4e;
-  --ink: #eceef4; --muted: #949bad; --accent: #f3b748; --accent-ink: #1d1402; --link: #a9c1ff;
-  --ok: #5fd09a; --bad: #f47f80;
-  --c1: #7ea4f8; --c2: #f28d7f; --c3: #b89ef7; --c4: #58c7c2; --c5: #dcae68; --c6: #93c97c; --c7: #9aa4ba;
-  --tint: 13%;
+  --bg: #000000; --surface: #0c0c0e; --raised: #161619; --line: #1f1f24; --line-strong: #34343b;
+  --ink: #f2f1ee; --muted: #9b9aa2; --accent: #e6b566; --accent-ink: #171003; --link: #b4c6f5;
+  --ok: #6fcf9c; --bad: #f08a86;
+  --c1: #86a8ee; --c2: #e99486; --c3: #b6a0ec; --c4: #66c2bc; --c5: #d6ae72; --c6: #9bc485; --c7: #9d9fad;
+  --tint: 14%;
   --r-s: 8px; --r-m: 12px; --r-l: 18px;
   --ease: cubic-bezier(.2, .8, .2, 1);
+  --edge: inset 0 1px 0 rgb(255 255 255 / .035);
   color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --bg: #f3f4f7; --surface: #ffffff; --raised: #eceef3; --line: #dfe2ea; --line-strong: #c5cad8;
-  --ink: #151923; --muted: #596075; --accent: #9a6200; --accent-ink: #ffffff; --link: #2b49b8;
-  --ok: #0d7448; --bad: #bd2d2f;
-  --c1: #2f55c4; --c2: #bd4034; --c3: #6d46bd; --c4: #0c7a76; --c5: #94600c; --c6: #3d7a27; --c7: #5b657c;
-  --tint: 10%;
+  --bg: #dcdfe4; --surface: #e9ebef; --raised: #d2d6dd; --line: #c6cad3; --line-strong: #a9afbc;
+  --ink: #181b22; --muted: #474d5b; --accent: #77500a; --accent-ink: #ffffff; --link: #27418f;
+  --ok: #0b5e3a; --bad: #9d2427;
+  --c1: #2a479c; --c2: #99342b; --c3: #57379a; --c4: #075e5b; --c5: #73490a; --c6: #2f5e1e; --c7: #464f64;
+  --tint: 11%;
+  --edge: inset 0 1px 0 rgb(255 255 255 / .6);
   color-scheme: light;
 }
 @media (prefers-color-scheme: light) {
   :root[data-theme="auto"] {
-    --bg: #f3f4f7; --surface: #ffffff; --raised: #eceef3; --line: #dfe2ea; --line-strong: #c5cad8;
-    --ink: #151923; --muted: #596075; --accent: #9a6200; --accent-ink: #ffffff; --link: #2b49b8;
-    --ok: #0d7448; --bad: #bd2d2f;
-    --c1: #2f55c4; --c2: #bd4034; --c3: #6d46bd; --c4: #0c7a76; --c5: #94600c; --c6: #3d7a27; --c7: #5b657c;
-    --tint: 10%;
+    --bg: #dcdfe4; --surface: #e9ebef; --raised: #d2d6dd; --line: #c6cad3; --line-strong: #a9afbc;
+    --ink: #181b22; --muted: #474d5b; --accent: #77500a; --accent-ink: #ffffff; --link: #27418f;
+    --ok: #0b5e3a; --bad: #9d2427;
+    --c1: #2a479c; --c2: #99342b; --c3: #57379a; --c4: #075e5b; --c5: #73490a; --c6: #2f5e1e; --c7: #464f64;
+    --tint: 11%;
+    --edge: inset 0 1px 0 rgb(255 255 255 / .6);
     color-scheme: light;
   }
 }
@@ -95,6 +99,7 @@ details[open]::details-content { block-size: auto; }
 .plain, .classes, .att-list, .tasks, .course-list, .faculty, .events { list-style: none; margin: 0; padding: 0; }
 .short { color: var(--bad); } .safe { color: var(--ok); }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); padding: 1.1rem; }
+.card { box-shadow: var(--edge); }
 .num, .when, .att-big, .grid thead th, .events b, .cal button { font-variant-numeric: tabular-nums; }
 
 /* ---------- today ---------- */
@@ -399,14 +404,17 @@ main.enter .ring .value { animation: sweep .9s .15s var(--ease) backwards; }
 @media print { #guide, .badge, .hero-help, #splash { display: none; } }
 
 /* ---------- opening screen ---------- */
-#splash { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; justify-items: center; gap: .9rem; background: var(--bg); transition: opacity .35s var(--ease), visibility 0s .35s; animation: splash-gone 0s 8s forwards; }
+#splash { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; justify-items: center; gap: 1.6rem; background: var(--bg); transition: opacity .45s var(--ease), visibility 0s .45s; animation: splash-gone 0s 8s forwards; }
 #splash.done { opacity: 0; visibility: hidden; }
-#splash img { border-radius: 16px; animation: splash-in .5s var(--ease) backwards; }
-#splash b { font-size: 1.15rem; letter-spacing: -.01em; animation: splash-in .5s .08s var(--ease) backwards; }
-#splash i { width: 7rem; height: 2px; border-radius: 2px; overflow: hidden; background: var(--line); }
-#splash i::after { content: ""; display: block; width: 40%; height: 100%; background: var(--accent); animation: splash-run .9s ease-in-out infinite; }
-@keyframes splash-in { from { opacity: 0; transform: translateY(8px); } }
-@keyframes splash-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+/* A week filling in, one class at a time; the gold one is the class on now. */
+#splash .week { display: grid; grid-template-columns: repeat(5, .95rem); grid-auto-rows: .95rem; gap: .38rem; transition: transform .45s var(--ease); }
+#splash.done .week { transform: scale(1.12); }
+#splash .week i { border-radius: 4px; background: var(--raised); box-shadow: var(--edge); animation: splash-fill .5s var(--ease) calc(var(--d) * 70ms) backwards; }
+#splash .week i[class] { background: color-mix(in srgb, var(--c) 62%, var(--bg)); }
+#splash .week i.now { background: var(--accent); box-shadow: 0 0 1.1rem color-mix(in srgb, var(--accent) 45%, transparent); }
+#splash b { font: 300 1.05rem/1 "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; letter-spacing: .14em; padding-left: .14em; animation: splash-word .7s .35s var(--ease) backwards; }
+@keyframes splash-fill { from { opacity: 0; transform: scale(.4); } }
+@keyframes splash-word { from { opacity: 0; letter-spacing: .3em; } }
 @keyframes splash-gone { to { visibility: hidden; } }
 
 /* ---------- moving between tabs: the page comes from the side you went to ---------- */

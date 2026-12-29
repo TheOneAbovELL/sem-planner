@@ -38,7 +38,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
-        web.setBackgroundColor(Color.rgb(11, 13, 18));
+        web.setBackgroundColor(Color.rgb(0, 0, 0));
         setContentView(web);
 
         WebSettings settings = web.getSettings();
@@ -92,7 +92,7 @@ public class MainActivity extends Activity {
         public void theme(final boolean dark) {
             runOnUiThread(() -> {
                 Window window = getWindow();
-                int colour = dark ? Color.rgb(11, 13, 18) : Color.rgb(243, 244, 247);
+                int colour = dark ? Color.rgb(0, 0, 0) : Color.rgb(220, 223, 228);
                 window.setStatusBarColor(colour);
                 window.setNavigationBarColor(colour);
                 web.setBackgroundColor(colour);

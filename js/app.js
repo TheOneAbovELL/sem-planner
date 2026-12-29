@@ -947,7 +947,7 @@
   function applyTheme() {
     var dark = themeIsDark();
     document.documentElement.dataset.theme = state.theme;
-    document.querySelector('meta[name=theme-color]').content = dark ? '#0b0d12' : '#f3f4f7';
+    document.querySelector('meta[name=theme-color]').content = dark ? '#000000' : '#dcdfe4';
     var b = document.querySelector('.theme-toggle');
     if (b) {
       b.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-' + (dark ? 'sun' : 'moon') + '"/></svg>';
@@ -1373,8 +1373,8 @@
   var splash = document.getElementById('splash');
   if (splash) setTimeout(function () {
     splash.classList.add('done');
-    setTimeout(function () { splash.remove(); }, 400);
-  }, Math.max(0, 650 - performance.now()));
+    setTimeout(function () { splash.remove(); }, 500);
+  }, Math.max(0, 1300 - performance.now()));
   recover().then(function () { takeNotificationMarks(); refreshStorageInfo(); scheduleSync(0); });
   window.addEventListener('appresume', takeNotificationMarks);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) takeNotificationMarks(); });

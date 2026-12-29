@@ -1,5 +1,5 @@
 /* Fresh from the network when online, from the cache when not. */
-const CACHE = 'semplanner-v10';
+const CACHE = 'semplanner-v11';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/data.js', 'js/courses.js', 'js/plans.js', 'js/logic.js', 'js/storage.js', 'js/syllabus.js', 'js/config.js', 'js/sync.js', 'js/app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
