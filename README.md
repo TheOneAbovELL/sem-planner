@@ -1,6 +1,6 @@
 # Sem Planner
 
-Timetable, attendance, syllabus and planner for the **2nd, 4th and 6th semesters** of B.Tech at BIT Mesra, Patna Campus (Spring 2027): **CSE, AI & ML, ECE, EEE, Mechanical and Civil**.
+Timetable, attendance, syllabus and planner for the **2nd, 4th and 6th semesters** of B.Tech at BIT Mesra (Spring 2027): **CSE, AI & ML, ECE, EEE, Mechanical and Civil**.
 
 **Open it: https://theoneabovell.github.io/sem-planner/**
 
