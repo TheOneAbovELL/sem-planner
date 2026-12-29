@@ -15,7 +15,7 @@ Timetable, attendance, syllabus and planner for the 6th semester of B.Tech **CSE
 - **Academic calendar**: quizzes, mid and end semester exams, preparatory leave, results and the institute holiday list. Holidays and exam breaks are left out of attendance.
 - **Courses**: full syllabus with module hours and topic checklists on a page per module, search, outcomes, textbooks, marks and notes. Open Elective III can be a classroom subject or a MOOC.
 
-Your data stays in your browser or app. No account is needed. If the person running the site switches accounts on ([how](docs/ACCOUNTS.md)), you can also sign in to keep the website and the app in step.
+Your data stays in your browser or app. No account is needed. Make one if you want the website and the app to stay in step ([how the accounts work](docs/ACCOUNTS.md)).
 
 - It is kept in two places on the device (localStorage and an IndexedDB database), so if one is lost the other restores it.
 - A snapshot is kept for each of the last 14 days you made changes; restore one from **Settings**.
