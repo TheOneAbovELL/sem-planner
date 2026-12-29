@@ -90,7 +90,9 @@
   function classList(date, opts) {
     var list = L.sessionsOn(state, date);
     if (!list.length) {
+      var pause = L.breakOn(date);
       var why = state.holidays[date] !== undefined ? 'Holiday: ' + (state.holidays[date] || 'no classes') + '.'
+        : pause ? pause.name + ': no classes.'
         : date < state.start ? 'Classes have not started yet.'
           : date > state.end ? 'The semester is over.' : 'No classes on this day.';
       return '<p class="empty">' + esc(why) + '</p>';
@@ -118,6 +120,17 @@
       marker = '<i class="now-line" style="left:' + (x / 7.45 * 100) + '%"></i>';
     }
     return '<div class="rail-scroll"><div class="rail">' + html + marker + '</div></div>';
+  }
+
+  function span(e) { return e.to ? nice(e.from) + ' to ' + nice(e.to) : nice(e.from); }
+  function eventList(events) {
+    var now = today();
+    return '<ul class="events">' + events.map(function (e) {
+      var on = now >= e.from && now <= (e.to || e.from), past = (e.to || e.from) < now;
+      var wait = daysBetween(now, e.from);
+      return '<li class="ev-' + e.type + (past ? ' past' : '') + '"><b>' + span(e) + '</b><span>' + esc(e.name) + '</span><small>' +
+        (on ? 'On now' : past ? 'Over' : 'In ' + wait + (wait === 1 ? ' day' : ' days')) + (e.noClass ? ', no classes' : '') + '</small></li>';
+    }).join('') + '</ul>';
   }
 
   /* ---------- screens ---------- */
@@ -166,6 +179,7 @@
         var s = L.stats(state, c);
         return '<li class="bad"><a href="#attendance">' + esc(title(c)) + '</a> ' + pct(s.pct) + '. ' + adviceText(s) + '.</li>';
       }).join('') + '</ul></section>' : '') +
+      '<section><h2>Coming up</h2>' + eventList(L.eventsFrom(today()).filter(function (e) { return e.type === 'exam' || e.name === 'Last day of classes' || e.from === state.start; }).slice(0, 3)) + '<p><a href="#calendar">Full academic calendar and holidays</a></p></section>' +
       '<section><h2>Due in the next 7 days</h2>' + (due.length ? taskList(due) : '<p class="empty">Nothing due. <a href="#planner">Add an assignment or exam</a>.</p>') + '</section>';
   }
 
@@ -259,8 +273,9 @@
       var missing = date < today() && sessions.some(function (x) { return !state.marks[x.key]; });
       var absent = sessions.some(function (x) { return state.marks[x.key] === 'A'; });
       var tasks = state.tasks.filter(function (t) { return t.date === date && !t.done; }).length;
-      var classes = [state.holidays[date] !== undefined ? 'holiday' : '', date === today() ? 'today' : '', sessions.length ? '' : 'off', missing ? 'missing' : '', absent ? 'absent' : ''].join(' ');
-      var label = nice(date, true) + ', ' + sessions.length + ' classes' + (tasks ? ', ' + tasks + ' due' : '') + (state.holidays[date] !== undefined ? ', holiday' : '') + (missing ? ', not marked' : '') + (absent ? ', absent' : '');
+      var events = L.eventsOn(date).filter(function (e) { return e.type === 'exam'; });
+      var classes = [events.length ? 'exam' : '', state.holidays[date] !== undefined ? 'holiday' : '', date === today() ? 'today' : '', sessions.length ? '' : 'off', missing ? 'missing' : '', absent ? 'absent' : ''].join(' ');
+      var label = nice(date, true) + ', ' + sessions.length + ' classes' + (tasks ? ', ' + tasks + ' due' : '') + (state.holidays[date] !== undefined ? ', holiday' : '') + (missing ? ', not marked' : '') + (absent ? ', absent' : '') + events.map(function (e) { return ', ' + e.name; }).join('');
       cells += '<button type="button" class="' + classes + '" data-act="select" data-date="' + date + '" aria-pressed="' + (date === ui.selected) + '" aria-label="' + label + '">' + d + (tasks ? '<i>' + tasks + '</i>' : '') + '</button>';
     }
     var sel = ui.selected, holiday = state.holidays[sel] !== undefined;
@@ -268,11 +283,12 @@
     var upcoming = state.tasks.filter(function (t) { return ui.taskFilter === 'open' ? !t.done : t.done; })
       .sort(function (a, b) { return (a.date || '9999') < (b.date || '9999') ? -1 : 1; });
 
-    return '<header class="page"><h1>Planner</h1><p>Pick a day to mark attendance, add a holiday or plan work.</p></header>' +
+    return '<header class="page"><h1>Planner</h1><p>Pick a day to mark attendance, add a holiday or plan work. <a href="#calendar">Academic calendar</a></p></header>' +
       '<div class="planner"><section class="calendar"><div class="cal-head"><button type="button" data-act="month" data-v="-1" aria-label="Previous month">‹</button><h2>' + MONTHS[first.getMonth()] + ' ' + first.getFullYear() + '</h2><button type="button" data-act="month" data-v="1" aria-label="Next month">›</button></div>' +
       '<div class="cal">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (x) { return '<b>' + x + '</b>'; }).join('') + cells + '</div>' +
-      '<p class="muted legend"><span class="key missing"></span>Not marked <span class="key absent"></span>Absent <span class="key holiday"></span>Holiday</p></section>' +
-      '<section class="day"><h2>' + nice(sel, true) + '</h2>' + classList(sel, { mark: sel <= today() }) +
+      '<p class="muted legend"><span class="key missing"></span>Not marked <span class="key absent"></span>Absent <span class="key holiday"></span>Holiday<span class="key exam"></span>Quiz or exam</p></section>' +
+      '<section class="day"><h2>' + nice(sel, true) + '</h2>' +
+      L.eventsOn(sel).map(function (e) { return '<p class="notice">' + esc(e.name) + ' (' + span(e) + ')</p>'; }).join('') + classList(sel, { mark: sel <= today() }) +
       (dayTasks.length ? '<h3>Planned</h3>' + taskList(dayTasks) : '') +
       '<details data-id="day-tools"><summary>Change this day</summary>' +
       (holiday ? '<button type="button" data-act="unholiday">Remove holiday</button>'
@@ -338,6 +354,14 @@
       '<section><h2>My notes</h2><textarea data-change="note" data-id="' + c + '" rows="5" aria-label="Notes for ' + esc(k.title) + '" placeholder="Links, important questions, what the professor stressed">' + esc(state.notes[c] || '') + '</textarea></section>';
   }
 
+  function viewCalendar() {
+    return '<header class="page"><h1>Academic calendar</h1><p>Spring 2027, undergraduate students.</p></header>' +
+      eventList(SEM.EVENTS.slice().sort(function (x, y) { return x.from < y.from ? -1 : 1; })) +
+      '<section><h2>Institute holidays, January to June</h2><ul class="events">' + SEM.HOLIDAY_LIST.map(function (h) {
+        return '<li class="' + (h[0] < today() ? 'past' : '') + '"><b>' + nice(h[0]) + '</b><span>' + esc(h[1]) + '</span><small>' + (h[2] ? 'Staff option only, classes run' : '') + '</small></li>';
+      }).join('') + '</ul><p class="muted">Dates that depend on the moon can change at short notice, and the Patna centre may swap a regional holiday for another. Change any day from the Planner.</p></section>';
+  }
+
   function viewFaculty() {
     var b = branch(), seen = {};
     b.courses.forEach(function (c) {
@@ -364,7 +388,7 @@
       '<label>A 3-hour lab counts as<select name="labCount">' + opt('periods', '3 classes', state.labCount) + opt('sessions', '1 class', state.labCount) + '</select></label>' +
       '<label>Appearance<select name="theme">' + opt('auto', 'Match device', state.theme) + opt('light', 'Light', state.theme) + opt('dark', 'Dark', state.theme) + '</select></label>' +
       '<button class="primary">Save settings</button></form>' +
-      '<section><h2>Holidays</h2><p class="muted">The end date and holidays are yours to set; check them against the academic calendar. Add more from the Planner.</p>' +
+      '<section><h2>Holidays</h2><p class="muted">Filled in from the institute holiday list. Remove or add days if a notice changes them; add from the Planner.</p>' +
       (holidays.length ? '<ul class="plain">' + holidays.map(function (d) { return '<li>' + nice(d) + ' ' + esc(state.holidays[d]) + ' <button type="button" class="link" data-act="drop-holiday" data-date="' + esc(d) + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="empty">No holidays added.</p>') + '</section>' +
       '<section><h2>Backup</h2><p>Save a copy of your attendance and plans, or move them to another device.</p><div class="toolbar"><button type="button" data-act="export">Save backup</button><label class="button">Restore from file<input type="file" accept=".json,application/json" data-change="import" hidden></label></div></section>' +
       '<section><h2>Get the app</h2><p>On a phone, open this site in the browser and choose “Add to Home screen” or “Install app”. It then works without internet.</p>' +
@@ -400,10 +424,10 @@
       return;
     }
     nav.hidden = false;
-    var views = { today: viewToday, week: viewWeek, attendance: viewAttendance, planner: viewPlanner, courses: viewCourses, faculty: viewFaculty, settings: viewSettings };
+    var views = { today: viewToday, week: viewWeek, attendance: viewAttendance, planner: viewPlanner, courses: viewCourses, calendar: viewCalendar, faculty: viewFaculty, settings: viewSettings };
     var name = r.name, html;
     if (name === 'course' && branch().courses.indexOf(r.arg) >= 0) { html = viewCourse(r.arg); name = 'courses'; }
-    else { if (!views[name]) name = 'today'; html = views[name](); if (name === 'faculty') name = 'courses'; }
+    else { if (!views[name]) name = 'today'; html = views[name](); if (name === 'faculty') name = 'courses'; if (name === 'calendar') name = 'planner'; }
     main.innerHTML = html;
     main.querySelectorAll('details[data-id]').forEach(function (d) { if (d.dataset.id in open) d.open = open[d.dataset.id]; });
     nav.querySelectorAll('a').forEach(function (a) {

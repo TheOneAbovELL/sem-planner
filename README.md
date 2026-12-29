@@ -12,6 +12,7 @@ Timetable, attendance, syllabus and planner for the 6th semester of B.Tech **CSE
 - **Week**: the full timetable with rooms and faculty, printable, with a calendar export that has 10 minute reminders.
 - **Attendance**: percentage per course, how many classes you can miss or must attend, what you need to finish the semester on target, and a "what if I skip these days" check.
 - **Planner**: calendar, assignments and exams, holidays, extra classes and compensatory days.
+- **Academic calendar**: quizzes, mid and end semester exams, preparatory leave, results and the institute holiday list. Holidays and exam breaks are left out of attendance.
 - **Courses**: full syllabus with module hours and topic checklists, outcomes, textbooks, marks and notes.
 
 Your data stays in your browser or app. There is no account and no server. Use **Settings → Save backup** to move it between devices.
@@ -30,8 +31,8 @@ Each release of the APK is signed with a fresh debug key. To update it, save a b
 ## Check before you rely on it
 
 - This is a student project, not an official BIT Mesra product. If the notice board or ERP differs, they are right.
-- The timetable is the one effective from 5 January 2027.
-- The last day of classes (30 April 2027) is an assumption, and only Republic Day is filled in as a holiday. Change both in the app.
+- The timetable is the one effective from 5 January 2027. Classes end on 22 April 2027, from the UG academic calendar.
+- Holidays follow the institute list of 16 December 2026. Moon-dependent dates can move, and the Patna centre may swap regional holidays. Change any day in the app.
 - Open Elective III lists its subjects, faculty and rooms in three parallel rows. The app pairs them in that order.
 - A 3-hour lab counts as 3 classes, and the target is 75%. Both can be changed in Settings.
 - The syllabus books have no information sheet for the Deep Learning Lab or Constitution of India.

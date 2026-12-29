@@ -287,9 +287,47 @@
     }
   };
 
+  /* Academic calendar for UG students, Spring 2027 (APO/2026-27/31, 6 November 2026).
+     `noClass` days have no timetabled classes. */
+  var EVENTS = [
+    { from: '2026-12-15', to: '2027-01-03', type: 'admin', name: 'Course registration on the ERP portal' },
+    { from: '2027-01-05', type: 'admin', name: 'Classes begin' },
+    { from: '2027-01-30', to: '2027-02-01', type: 'activity', name: 'Annual Sports Meet (Mesra campus)' },
+    { from: '2027-02-02', to: '2027-02-09', type: 'exam', name: 'First quiz' },
+    { from: '2027-02-11', to: '2027-02-15', type: 'activity', name: 'Chetan Devraj cricket tournament (Mesra campus)' },
+    { from: '2027-02-23', to: '2027-03-02', type: 'exam', name: 'Mid semester examination', noClass: true },
+    { from: '2027-03-26', to: '2027-03-28', type: 'activity', name: 'BITOTSAV (Mesra campus)' },
+    { from: '2027-04-01', to: '2027-04-08', type: 'exam', name: 'Assignment and second quiz' },
+    { from: '2027-04-22', type: 'admin', name: 'Last day of classes' },
+    { from: '2027-04-23', to: '2027-04-26', type: 'exam', name: 'Preparatory leave', noClass: true },
+    { from: '2027-04-23', type: 'admin', name: 'Attendance shortage list displayed' },
+    { from: '2027-04-24', type: 'admin', name: 'Internal assessment marks locked on ERP' },
+    { from: '2027-04-27', to: '2027-05-06', type: 'exam', name: 'End semester examination', noClass: true },
+    { from: '2027-05-10', type: 'admin', name: 'Last day to show end semester answer scripts' },
+    { from: '2027-05-11', type: 'admin', name: 'End semester marks locked on ERP' },
+    { from: '2027-05-17', type: 'admin', name: 'End semester result' },
+    { from: '2027-05-19', to: '2027-05-21', type: 'admin', name: 'Registration for make-up examinations' },
+    { from: '2027-05-24', to: '2027-05-28', type: 'exam', name: 'Make-up examination' },
+    { from: '2027-06-01', type: 'admin', name: 'Last day to show make-up answer scripts' },
+    { from: '2027-06-02', type: 'admin', name: 'Make-up marks locked on ERP' },
+    { from: '2027-06-05', type: 'admin', name: 'Make-up examination result' }
+  ];
+
+  /* Institute holiday list for 2027 (Notice 30, 16 December 2026), January to June.
+     Optional holidays apply to staff only: classes run as usual. */
+  var HOLIDAY_LIST = [
+    ['2027-01-01', "New Year's Day"], ['2027-01-12', 'Sohrai', 'optional'], ['2027-01-14', 'Makar Sankranti'],
+    ['2027-01-26', 'Republic Day'], ['2027-02-11', 'Basant Panchami'], ['2027-03-06', 'Maha Shivaratri'],
+    ['2027-03-10', 'Eid-ul-Fitr'], ['2027-03-22', 'Holi'], ['2027-03-23', 'Holi'], ['2027-03-26', 'Good Friday'],
+    ['2027-04-09', 'Sarhul'], ['2027-04-14', 'Dr. B. R. Ambedkar Jayanti'], ['2027-04-15', 'Rama Navami'],
+    ['2027-04-19', 'Mahavir Jayanti'], ['2027-05-17', 'Eid-ul-Zoha'], ['2027-05-20', 'Buddha Purnima'],
+    ['2027-06-16', 'Muharram']
+  ];
+
   var DATA = {
+    EVENTS: EVENTS, HOLIDAY_LIST: HOLIDAY_LIST,
     PERIODS: PERIODS, FACULTY: FACULTY, ELECTIVES: ELECTIVES, COURSES: COURSES, BRANCHES: BRANCHES,
-    SEMESTER: { start: '2027-01-05', end: '2027-04-30', session: 'Spring 2027' }
+    SEMESTER: { start: '2027-01-05', end: '2027-04-22', session: 'Spring 2027' }
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = DATA;

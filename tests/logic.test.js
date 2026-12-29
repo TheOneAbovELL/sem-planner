@@ -54,7 +54,7 @@ test('skip and recovery advice', () => {
 });
 
 test('projection and simulation use the remaining timetable', () => {
-  const s = state({ end: '2027-01-15' });
+  const s = state({ end: '2027-01-15', holidays: {} });
   const p = L.projection(s, 'ML', '2027-01-05');
   assert.strictEqual(p.left, 6);
   assert.strictEqual(p.must, 5);
@@ -75,6 +75,25 @@ test('bad saved data is replaced with safe defaults', () => {
 test('calendar export has one event per class', () => {
   const s = state({ end: '2027-01-08', branch: 'AIML' });
   const ics = L.toICS(s, '20261230T000000Z');
-  assert.strictEqual(ics.split('BEGIN:VEVENT').length - 1, L.sessionsBetween(s, s.start, s.end).length);
+  const exams = SEM.EVENTS.filter((e) => e.type === 'exam').length;
+  assert.strictEqual(ics.split('BEGIN:VEVENT').length - 1, L.sessionsBetween(s, s.start, s.end).length + exams);
   assert.ok(ics.includes('DTSTART:20270105T100000'));
+});
+
+test('official holidays and exam breaks have no classes, optional holidays do', () => {
+  const s = state();
+  assert.strictEqual(s.end, '2027-04-22');
+  for (const d of ['2027-01-14', '2027-02-11', '2027-02-23', '2027-03-02', '2027-03-10', '2027-03-23', '2027-04-19']) {
+    assert.strictEqual(L.sessionsOn(s, d).length, 0, d);
+  }
+  assert.ok(L.sessionsOn(s, '2027-01-12').length > 0, 'Sohrai is optional for staff only');
+  assert.ok(L.sessionsOn(s, '2027-03-03').length > 0, 'classes resume after mid semester exams');
+  assert.ok(L.sessionsOn(s, '2027-04-22').length > 0);
+  assert.strictEqual(L.sessionsOn(s, '2027-04-23').length, 0);
+});
+
+test('a chosen timetable day overrides an exam break', () => {
+  const s = state();
+  s.follows['2027-02-23'] = 2;
+  assert.ok(L.sessionsOn(s, '2027-02-23').length > 0);
 });

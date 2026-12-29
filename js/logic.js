@@ -12,6 +12,23 @@
   function addDays(s, n) { var d = parse(s); d.setDate(d.getDate() + n); return iso(d); }
   function minutes(t) { var p = t.split(':'); return +p[0] * 60 + +p[1]; }
 
+  function officialHolidays() {
+    var out = {};
+    SEM.HOLIDAY_LIST.forEach(function (h) { if (!h[2]) out[h[0]] = h[1]; });
+    return out;
+  }
+
+  function eventsOn(date) {
+    return SEM.EVENTS.filter(function (e) { return date >= e.from && date <= (e.to || e.from); });
+  }
+
+  function eventsFrom(date) {
+    return SEM.EVENTS.filter(function (e) { return (e.to || e.from) >= date; })
+      .sort(function (a, b) { return a.from < b.from ? -1 : a.from > b.from ? 1 : 0; });
+  }
+
+  function breakOn(date) { return eventsOn(date).filter(function (e) { return e.noClass; })[0] || null; }
+
   function defaultState() {
     return {
       version: 1,
@@ -23,7 +40,7 @@
       labCount: 'periods',
       theme: 'auto',
       elective: '',
-      holidays: { '2027-01-26': 'Republic Day' },
+      holidays: officialHolidays(),
       follows: {},
       marks: {},
       extras: [],
@@ -57,6 +74,7 @@
     if (date < state.start || date > state.end) return null;
     if (state.holidays[date] !== undefined) return null;
     if (state.follows[date]) return Number(state.follows[date]);
+    if (breakOn(date)) return null;
     var d = parse(date).getDay();
     return d >= 1 && d <= 5 ? d : null;
   }
@@ -170,11 +188,18 @@
         'DESCRIPTION:' + icsText(c.code + ', ' + teacherOf(state, x.course)),
         'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(c.title), 'TRIGGER:-PT10M', 'END:VALARM', 'END:VEVENT');
     });
+    SEM.EVENTS.forEach(function (e, i) {
+      if (e.type !== 'exam') return;
+      lines.push('BEGIN:VEVENT', 'UID:event-' + i + '@sem-six', 'DTSTAMP:' + stamp,
+        'DTSTART;VALUE=DATE:' + e.from.replace(/-/g, ''), 'DTEND;VALUE=DATE:' + addDays(e.to || e.from, 1).replace(/-/g, ''),
+        'SUMMARY:' + icsText(e.name), 'END:VEVENT');
+    });
     lines.push('END:VCALENDAR');
     return lines.join('\r\n') + '\r\n';
   }
 
   return {
+    eventsOn: eventsOn, eventsFrom: eventsFrom, breakOn: breakOn,
     iso: iso, parse: parse, addDays: addDays, minutes: minutes, defaultState: defaultState, normalise: normalise,
     weekdayFor: weekdayFor, keyOf: keyOf, sessionsOn: sessionsOn, sessionsBetween: sessionsBetween, units: units,
     stats: stats, advice: advice, projection: projection, simulate: simulate, unmarkedBefore: unmarkedBefore,
