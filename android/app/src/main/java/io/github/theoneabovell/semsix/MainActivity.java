@@ -3,8 +3,11 @@ package io.github.theoneabovell.semsix;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.Window;
@@ -98,6 +101,15 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Days, as epoch milliseconds, on which to remind the student to mark attendance. */
+        @JavascriptInterface
+        public void remind(final String times) {
+            runOnUiThread(() -> {
+                Reminder.save(MainActivity.this, times);
+                if (!times.isEmpty()) askToNotify();
+            });
+        }
+
         @JavascriptInterface
         public void save(final String name, final String mime, final String content) {
             runOnUiThread(() -> {
@@ -110,6 +122,16 @@ public class MainActivity extends Activity {
                 startActivityForResult(intent, SAVE);
             });
         }
+    }
+
+    /** Asked once, when there is first something to remind about. */
+    private void askToNotify() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED) return;
+        SharedPreferences asked = getSharedPreferences("asked", MODE_PRIVATE);
+        if (asked.getBoolean("notify", false)) return;
+        asked.edit().putBoolean("notify", true).apply();
+        requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
     }
 
     @Override

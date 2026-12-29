@@ -681,7 +681,7 @@
   var SOURCES = {
     CSE: 'https://bitmesra.ac.in/UploadedDocuments/admincse/files/BTECH-CSE-NEP%20CourseStructure2024-25.pdf',
     AIML: 'https://bitmesra.ac.in/Courses/deanugpg/DeptFiles/NEPb66ed6a2f17b47299b44d0a63dbd4f11_AI-ML.pdf',
-    ECE: 'https://bitmesra.ac.in/UploadedDocuments/adminece/files/BTech%20ECE%202024%20batch%20onwards%20Course%20structure%20and%20Syllabus%20_NEP-2020%20modified%2006%20May%202025(1).pdf',
+    ECE: 'https://bitmesra.ac.in/UploadedDocuments/adminece/files/Revised%20BTech%20ECE%202024%20batch%20onwards%20Course%20structure%20and%20Syllabus%20_NEP-2020%20modified%2022%20Sep%202025.pdf',
     EEE: 'https://bitmesra.ac.in/UploadedDocuments/admineee/files/EEE_full_course_structure_and_syllabus_Aug_Sept_15_09_2025.pdf',
     ME: 'https://bitmesra.ac.in/Courses/deanugpg/DeptFiles/NEP626c7d9bb77742bc955eb1abdeb6d452_mechanical.pdf',
     CE: 'https://bitmesra.ac.in/Courses/deanugpg/DeptFiles/NEP8b92c27bf7e6418eadf4d8ee1a1140f1_Civil.pdf'
@@ -813,6 +813,7 @@
   ];
 
   var DATA = {
+    EVALUATIONS: { theory: THEORY_EVAL, lab: LAB_EVAL, ece: ECE_LAB_EVAL, ce: CE_LAB_EVAL },
     SOURCES: SOURCES, EVENTS: EVENTS, HOLIDAY_LIST: HOLIDAY_LIST,
     PERIODS: PERIODS, FACULTY: FACULTY, ELECTIVES: ELECTIVES, COURSES: COURSES, BRANCHES: BRANCHES,
     SEMESTER: { start: '2027-01-05', end: '2027-04-22', session: 'Spring 2027' }

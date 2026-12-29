@@ -1,10 +1,11 @@
 {
-  "name": "Sem Six: BIT Patna timetable and attendance",
-  "short_name": "Sem Six",
-  "description": "6th semester timetable, attendance, syllabus and planner for CSE, AI and ML, ECE, EEE, Mechanical and Civil.",
+  "name": "Sem Planner: timetable and attendance",
+  "short_name": "Sem Planner",
+  "description": "Timetable, attendance, syllabus and planner for 2nd, 4th and 6th semester B.Tech.",
   "id": "./",
   "start_url": "./",
   "shortcuts": [
+    { "name": "To be marked", "url": "./#pending" },
     { "name": "Attendance", "url": "./#attendance" },
     { "name": "Week", "url": "./#week" },
     { "name": "Planner", "url": "./#planner" }

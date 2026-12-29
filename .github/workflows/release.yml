@@ -30,11 +30,11 @@ jobs:
           echo "$SIGNING_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
           export SIGNING_KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
           mkdir -p android/app/src/main/assets
-          cp dist/sem-six.html android/app/src/main/assets/index.html
+          cp dist/sem-planner.html android/app/src/main/assets/index.html
           gradle -p android assembleRelease --no-daemon
-          cp android/app/build/outputs/apk/release/app-release.apk dist/sem-six.apk
+          cp android/app/build/outputs/apk/release/app-release.apk dist/sem-planner.apk
           rm "$SIGNING_KEYSTORE_FILE"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/sem-six.apk dist/sem-six.html --title "Sem Six $GITHUB_REF_NAME" --notes "Android app (sem-six.apk) and single-file offline version (sem-six.html)."
+        run: gh release create "$GITHUB_REF_NAME" dist/sem-planner.apk dist/sem-planner.html --title "Sem Planner $GITHUB_REF_NAME" --notes "Android app (sem-planner.apk) and single-file offline version (sem-planner.html)."

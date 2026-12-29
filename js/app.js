@@ -6,6 +6,11 @@
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var TABS = [['today', 'Today'], ['week', 'Week'], ['attendance', 'Attendance'], ['planner', 'Planner'], ['courses', 'Courses']];
+  var GUIDE_KEY = 'semsix.guide', NUDGE_KEY = 'semsix.nudge';
+  var SEMS = [[2, '2nd'], [4, '4th'], [6, '6th']];
+  var CONTACT = 'omjeergiri@gmail.com';
+  var taps = 0, tapped = 0;
+  var HELP = '<button type="button" class="hero-help icon-btn" data-act="guide" aria-label="How this app works"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg></button>';
 
   var state = L.normalise(Store.read());
   var ui = { selected: null, month: null, weekDay: null, skipFrom: '', skipTo: '', taskFilter: 'open', days: [], protected: null, editing: null, calendar: 'dates', newAccount: false, busy: false, syncError: '', authError: '' };
@@ -113,12 +118,23 @@
   function moocCode() { var e = L.electiveOf(state); return e && e.courseCode && e.courseCode[state.branch] || 'MOOC'; }
   /* A branch book can print its own code for a shared course. */
   function codeOf(id) {
-    if (id === 'OE3') return L.isOnline(state) ? moocCode() : 'Elective';
+    if (L.isElective(id)) return L.isOnline(state) ? moocCode() : 'Elective';
     return L.codeOf(state, id);
   }
-  function title(id) { return id === 'OE3' && state.elective ? 'Open Elective III: ' + state.elective : course(id).title; }
-  function short(id) { return id === 'OE3' && state.elective ? state.elective : course(id).short; }
-  function branch() { return SEM.BRANCHES[state.branch]; }
+  function electiveName() { return SEM.ELECTIVE_NAME[state.sem] || 'Open elective'; }
+  function title(id) { return L.isElective(id) && state.elective ? electiveName() + ': ' + state.elective : course(id).title; }
+  function short(id) { return L.isElective(id) && state.elective ? state.elective : course(id).short; }
+  function branch() { return L.planOf(state); }
+  function semName(n) { return SEMS.filter(function (x) { return x[0] === Number(n); })[0][1] + ' semester'; }
+  function nowMinutes() { var d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
+  function pendingList() { return state.branch ? L.pending(state, today(), nowMinutes()) : []; }
+  function hasTimetable() { return [1, 2, 3, 4, 5].some(function (d) { return weekSlots(d).length; }); }
+  function flag(key, value) {
+    try {
+      if (value === undefined) return window.localStorage.getItem(key);
+      window.localStorage.setItem(key, value);
+    } catch (e) { return null; }
+  }
   function pct(v) { return v == null ? '–' : (Math.round(v * 10) / 10) + '%'; }
   function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 'es'); }
   function cls(id) { return 'c' + course(id).color; }
@@ -142,24 +158,30 @@
   function classCourses() { return L.timetabled(state.branch, state); }
   function hasClasses(c) { return classCourses().indexOf(c) >= 0; }
   function weekSlots(d) { return L.weekSlots(state, d); }
-  /* Selects for the elective and lab group a branch asks for, shown only for the picked branch. */
-  function choiceFields(picked) {
-    return Object.keys(SEM.BRANCHES).filter(function (b) { return SEM.BRANCHES[b].choices; }).map(function (b) {
-      return '<div class="branch-choices" data-for="' + b + '"' + (b === picked ? '' : ' hidden') + '>' + SEM.BRANCHES[b].choices.map(function (c) {
-        return '<label>' + c.label + '<select name="choice-' + c.key + '"><option value="">Not chosen</option>' + c.options.map(function (o) {
-          return '<option value="' + o[0] + '"' + (state.choices[c.key] === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
-        }).join('') + '</select></label>';
-      }).join('') + '</div>';
-    }).join('');
+  /* The choices and elective that one branch has in one semester. */
+  function planFields(sem, b, values) {
+    var plan = SEM.PLANS[sem][b];
+    if (!plan) return '';
+    var select = function (name, label, options, current) {
+      return '<label>' + label + '<select name="' + name + '"><option value="">Not chosen</option>' + options.map(function (o) {
+        return '<option value="' + o[0] + '"' + (current === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+      }).join('') + '</select></label>';
+    };
+    var html = (plan.choices || []).map(function (c) { return select('choice-' + c.key, c.label, c.options, values.choices[c.key]); }).join('');
+    var list = SEM.ELECTIVES_BY[sem];
+    if (list.length) html += select('elective', SEM.ELECTIVE_NAME[sem], list.map(function (e) {
+      return [e.code, e.code + ' (' + (e.online ? 'online course' : SEM.FACULTY[e.faculty] + ', ' + e.room) + ')'];
+    }), values.elective);
+    return html;
   }
   function choicesFrom(f) {
     var out = {};
-    ((SEM.BRANCHES[f.get('branch')] || {}).choices || []).forEach(function (c) { var v = f.get('choice-' + c.key); if (v) out[c.key] = v; });
+    ((SEM.PLANS[f.get('sem')][f.get('branch')] || {}).choices || []).forEach(function (c) { var v = f.get('choice-' + c.key); if (v) out[c.key] = v; });
     return out;
   }
   function choiceNotice() {
     var missing = L.missingChoices(state);
-    return missing.length ? '<p class="notice">Choose your ' + missing.map(function (c) { return c.label.toLowerCase(); }).join(' and ') + ' in <a href="#settings">Settings</a>. Those classes stay off your timetable until you do.</p>' : '';
+    return missing.length ? '<p class="notice">Choose your ' + missing.map(function (c) { return c.key === 'mc' ? 'mandatory course' : c.label.toLowerCase(); }).join(' and ') + ' in <a href="#settings">Settings</a>. Those classes stay off your timetable until you do.</p>' : '';
   }
   function ring(value, status) {
     return '<span class="ring-wrap"><svg class="ring ' + status + '" viewBox="0 0 100 100" aria-hidden="true" style="--p:' + (value || 0) + '"><circle class="track" cx="50" cy="50" r="44" pathLength="100"/><circle class="value" cx="50" cy="50" r="44" pathLength="100"/></svg><b>' + (value == null ? '–' : Math.round(value) + '%') + '</b></span>';
@@ -212,11 +234,11 @@
   }
 
   function classRow(x, opts) {
-    var t = L.timesOf(x);
+    var t = L.timesOf(x), note = SEM.TIME_NOTES[x.course];
     return '<li class="class ' + cls(x.course) + (opts.now === x.key ? ' is-now' : '') + '">' +
       '<div class="when"><b>' + t.start + '</b><span>' + t.end + '</span></div>' +
       '<div class="what"><a href="#course/' + x.course + '">' + esc(title(x.course)) + '</a>' +
-      '<p>' + (x.course === 'OE3' && !state.elective ? '<a href="#settings">Choose your elective</a> to see room and faculty' : esc(L.roomOf(state, x.course, x.period)) + ', ' + esc(L.teacherOf(state, x.course))) + (x.extra ? ' (extra class)' : '') + '</p>' +
+      '<p>' + (L.isElective(x.course) && !state.elective ? '<a href="#settings">Choose your elective</a> to see room and faculty' : esc(L.roomOf(state, x.course, x.period)) + ', ' + esc(L.teacherOf(state, x.course))) + (x.extra ? ' (extra class)' : '') + '</p>' + (note ? '<p>' + note + '</p>' : '') +
       (opts.mark ? markButtons(x) : '') +
       (x.extra ? '<button type="button" class="link" data-act="remove-extra" data-id="' + esc(x.id) + '">Remove extra class</button>' : '') +
       '</div></li>';
@@ -225,6 +247,7 @@
   function classList(date, opts) {
     var list = L.sessionsOn(state, date);
     if (!list.length) {
+      if (!hasTimetable()) return '<p class="empty">Your week is empty. <a href="#week/edit">Add your classes</a> to start marking attendance.</p>';
       var pause = L.breakOn(date);
       var why = state.holidays[date] !== undefined ? 'Holiday: ' + (state.holidays[date] || 'no classes') + '.'
         : pause ? pause.name + ': no classes.'
@@ -308,15 +331,16 @@
     if (current) { var ct = L.timesOf(current); done = (mins - L.minutes(ct.start)) / (L.minutes(ct.end) - L.minutes(ct.start)) * 100; }
     var due = state.tasks.filter(function (t) { return !t.done && t.date && daysBetween(today(), t.date) <= 7; })
       .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
-    var unmarked = L.unmarkedBefore(state, today()).length;
+    var waiting = pendingList();
 
     var coming = L.eventsFrom(today()).filter(function (e) { return e.type === 'exam' || e.name === 'Last day of classes' || e.from === state.start; }).slice(0, 3);
-    return (keeps ? '' : NOT_KEEPING) + '<header class="hero"><p class="date">' + nice(today(), true) + (state.name ? ', ' + esc(state.name) : '') + '</p>' +
+    return (keeps ? '' : NOT_KEEPING) + '<header class="hero">' + HELP + '<p class="date">' + nice(today(), true) + (state.name ? ', ' + esc(state.name) : '') + '</p>' +
       '<h1>' + esc(headline) + '</h1><p>' + esc(sub) + '</p>' + (current ? '<div class="progress" aria-hidden="true"><i style="width:' + done + '%"></i></div>' : '') + '</header>' + choiceNotice() +
-      rail(date) +
+      (hasTimetable() ? '' : '<div class="card prompt"><div><h2>Add your weekly timetable</h2><p class="muted">No 2nd semester timetable is published for Patna yet. Put in your classes once and attendance works from there.</p></div><a class="button primary" href="#week/edit">Add classes</a></div>') +
+      (waiting.length ? '<a class="card waiting" href="#pending"><b>' + waiting.length + '</b><span><strong>' + (waiting.length === 1 ? 'Class waiting' : 'Classes waiting') + ' to be marked</strong><small>Since ' + nice(waiting[0].date) + '. Mark them so your percentage stays true.</small></span><span class="go">Mark now</span></a>' : '') +
+      signInNudge() + rail(date) +
       '<div class="today-grid"><div>' +
       '<section><div class="section-head"><h2>' + (preview ? nice(date, true) : 'Today’s classes') + '</h2>' + (preview ? '' : markDayButton(date)) + '</div>' + classList(date, { mark: !preview, now: current && current.key }) + '</section>' +
-      (unmarked ? '<p class="notice">' + plural(unmarked, 'earlier class') + ' not marked. <a href="#planner">Mark them in the calendar</a>, or <button type="button" class="link" data-act="mark-past">mark all as present</button>.</p>' : '') +
       '</div><div>' +
       '<section>' + summaryCard('<a href="#attendance">See each course</a>') +
       (needsBackup() ? '<p class="notice">Keep a copy of your attendance outside this browser. <button type="button" class="link" data-act="export">Save a backup file</button></p>' : '') +
@@ -329,7 +353,47 @@
       '</div></div>';
   }
 
+  function signInNudge() {
+    if (!cloud.enabled || cloud.user() || flag(NUDGE_KEY) || !Object.keys(state.marks).length) return '';
+    return '<div class="card prompt"><div><h2>Keep your attendance safe</h2><p class="muted">Sign in and it is saved to your account as well as this device, and shows up on your phone and laptop.</p></div><div class="toolbar"><a class="button primary" href="#account">Sign in</a><button type="button" data-act="nudge-off">Not now</button></div></div>';
+  }
+
+  function viewPending() {
+    var list = pendingList(), days = [], map = {};
+    list.forEach(function (x) { if (!map[x.date]) days.unshift(map[x.date] = { date: x.date, items: [] }); map[x.date].items.push(x); });
+    return '<p class="back"><a href="#today">Today</a></p><header class="page"><h1>To be marked</h1><p class="muted">' + (list.length ? plural(list.length, 'finished class') + ' without a mark. Choose Cancelled for a class that did not happen.' : 'Every finished class is marked.') + '</p></header>' +
+      (list.length ? '<div class="toolbar"><button type="button" data-act="mark-past">Mark all present</button></div>' : '<p class="empty done-note">Nothing is waiting.</p>') +
+      days.map(function (d) {
+        return '<section><div class="section-head"><h2>' + nice(d.date, true) + '</h2><button type="button" data-act="mark-day" data-date="' + d.date + '">All present</button></div><ul class="classes">' + d.items.map(function (x) { return classRow(x, { mark: true }); }).join('') + '</ul></section>';
+      }).join('');
+  }
+
+  /* One day at a time: a course for each period, and how many periods it runs. */
+  function viewWeekEdit() {
+    var d = ui.weekDay || 1, slots = L.daySlots(state, d), courses = L.coursesOf(state).filter(function (c) { return course(c).type !== 'Project' && !(L.isElective(c) && L.isOnline(state)); });
+    var rows = '', p = 1;
+    var pick = function (period, current) {
+      return '<select data-change="slot" data-period="' + period + '" aria-label="Class at ' + SEM.PERIODS[period - 1].start + '"><option value="">Free</option>' + courses.map(function (c) {
+        return '<option value="' + c + '"' + (c === current ? ' selected' : '') + '>' + esc(short(c)) + (course(c).type === 'Lab' ? ' (lab)' : '') + '</option>';
+      }).join('') + '</select>';
+    };
+    while (p <= SEM.PERIODS.length) {
+      var here = slots.filter(function (x) { return x[0] === p; })[0], len = here ? here[2] || 1 : 1;
+      var last = SEM.PERIODS[p + len - 2];
+      rows += '<li class="' + (here ? cls(here[1]) : '') + '"><span class="when"><b>' + SEM.PERIODS[p - 1].start + '</b><span>' + last.end + '</span></span>' + pick(p, here && here[1]) +
+        (here ? '<select data-change="slot-length" data-period="' + p + '" aria-label="Length of the class at ' + SEM.PERIODS[p - 1].start + '">' + [1, 2, 3, 4].filter(function (n) { return p + n - 1 <= SEM.PERIODS.length; }).map(function (n) {
+          return '<option value="' + n + '"' + (n === len ? ' selected' : '') + '>' + n + (n === 1 ? ' period' : ' periods') + '</option>';
+        }).join('') + '</select>' : '<span></span>') + '</li>';
+      p += len;
+    }
+    return '<p class="back"><a href="#week">Week</a></p><header class="page"><h1>Edit your week</h1><p class="muted">Changes save as you make them. Attendance you have already marked stays.</p></header>' + choiceNotice() +
+      '<div class="segmented">' + [1, 2, 3, 4, 5].map(function (n) { return '<button type="button" data-act="weekday" data-v="' + n + '" aria-pressed="' + (d === n) + '">' + DAYS[n].slice(0, 3) + '</button>'; }).join('') + '</div>' +
+      '<ul class="editor">' + rows + '</ul>' +
+      (L.hasCustomWeek(state) ? '<div class="toolbar"><button type="button" data-act="week-reset">' + (state.sem === 2 ? 'Clear the week' : 'Go back to the printed timetable') + '</button></div>' : '');
+  }
+
   function viewWeek() {
+    if (route().arg === 'edit') { if (!ui.weekDay) ui.weekDay = 1; return viewWeekEdit(); }
     var todayDay = new Date().getDay();
     if (!ui.weekDay) ui.weekDay = todayDay >= 1 && todayDay <= 5 ? todayDay : 1;
     var clock = new Date(), nowMins = clock.getHours() * 60 + clock.getMinutes();
@@ -358,31 +422,31 @@
       return classRow({ period: s[0], course: s[1], len: s[2] || 1, key: '' }, {});
     }).join('') + '</ul></div>';
 
-    return '<header class="page"><h1>Weekly timetable</h1><p>' + esc(branch().name) + ', lectures in ' + branch().room + (branch().labRoom ? '' : ', labs in CC-1') + '. Effective from 5 January 2027.</p></header>' + choiceNotice() +
-      '<div class="toolbar"><button type="button" data-act="ics">Add classes to my calendar</button>' +
+    var printed = state.sem !== 2 && !L.hasCustomWeek(state);
+    var head = '<header class="page"><h1>Weekly timetable</h1><p>' + esc(branch().name) + ', ' + semName(state.sem) + (printed ? '. Lectures in ' + branch().room + ', effective from 5 January 2027.' : '.') + '</p></header>' + choiceNotice();
+    if (!hasTimetable()) return head + '<div class="card prompt"><div><h2>No classes yet</h2><p class="muted">' + (state.sem === 2 ? 'No 2nd semester timetable is published for Patna yet, so add the one your class follows.' : 'Every day of your week is empty.') + '</p></div><a class="button primary" href="#week/edit">Add classes</a></div>';
+    return head + '<div class="toolbar"><button type="button" data-act="ics">Add classes to my calendar</button><a class="button" href="#week/edit">Edit my week</a>' +
       (window.AndroidApp ? '' : '<button type="button" data-act="print">Print</button>') + '</div>' + grid + daily;
   }
 
-  function stepper(c, field, label, value) {
-    var button = function (d, sign, verb) {
-      return '<button type="button" data-act="step" data-id="' + c + '" data-key="' + field + '" data-v="' + d + '" aria-label="' + verb + ' one ' + label.toLowerCase() + ' class in ' + esc(short(c)) + '">' + sign + '</button>';
+  /* One course, one card: the percentage, what it means, and two buttons. */
+  function courseCard(c) {
+    var s = L.stats(state, c), p = L.projection(state, c, today()), o = state.opening[c] || {};
+    var button = function (v, label) {
+      return '<button type="button" class="log log-' + v + '" data-act="log" data-id="' + c + '" data-v="' + v + '" aria-label="' + label + ' in ' + esc(short(c)) + '">' + label + '</button>';
     };
-    return '<div class="step"><span>' + label + '</span><div>' + button(-1, '−', 'Remove') + '<b>' + value + '</b>' + button(1, '+', 'Add') + '</div></div>';
+    var end = !p.left ? 'No classes left this semester.' : p.possible ? 'Attend ' + p.must + ' of the ' + p.left + ' left to finish at ' + state.target + '%.' : 'Cannot reach ' + state.target + '%: only ' + p.left + ' left.';
+    return '<li class="att card ' + statusOf(s) + '-course ' + cls(c) + '"><div class="att-head"><a href="#course/' + c + '">' + esc(title(c)) + '</a><b class="att-big ' + statusOf(s) + '">' + pct(s.pct) + '</b></div>' +
+      '<div class="bar" aria-hidden="true"><i style="width:' + (s.pct || 0) + '%"></i><em style="left:' + state.target + '%"></em></div>' +
+      '<p class="advice">' + (s.held ? s.attended + ' of ' + s.held + '. ' : '') + adviceText(s) + '.</p>' +
+      '<div class="logs">' + button('P', 'Present') + button('A', 'Absent') + '</div>' +
+      '<details data-id="open-' + c + '"><summary>Correct or check</summary><p class="muted">' + end + '</p><p class="muted">Change a single day in the <a href="#planner">Planner</a>. Totals from before you started using the app go here.</p><form data-form="opening" data-course="' + c + '" class="inline">' +
+      '<label>Attended<input type="number" min="0" max="999" name="attended" value="' + esc(o.attended || 0) + '"></label>' +
+      '<label>Held<input type="number" min="0" max="999" name="held" value="' + esc(o.held || 0) + '"></label><button>Save</button></form></details></li>';
   }
 
   function viewAttendance() {
-    var rows = classCourses().map(function (c) {
-      var s = L.stats(state, c), p = L.projection(state, c, today()), o = state.opening[c] || {};
-      var end = p.possible ? 'Attend ' + p.must + ' of the ' + p.left + ' left to finish at ' + state.target + '%' : 'Cannot reach ' + state.target + '%: only ' + p.left + ' left';
-      return '<li class="att card ' + statusOf(s) + '-course ' + cls(c) + '"><div class="att-head"><a href="#course/' + c + '">' + esc(title(c)) + '</a><b class="att-big ' + statusOf(s) + '">' + pct(s.pct) + '</b></div>' +
-        '<div class="bar" aria-hidden="true"><i style="width:' + (s.pct || 0) + '%"></i><em style="left:' + state.target + '%"></em></div>' +
-        '<p class="advice">' + adviceText(s) + '.</p>' +
-        '<div class="steps">' + stepper(c, 'attended', 'Attended', s.attended) + stepper(c, 'held', 'Held', s.held) + '</div>' +
-        '<details data-id="open-' + c + '"><summary>More</summary><p class="muted">' + (p.left ? end + '.' : 'No classes left.') + '</p><p class="muted">Type totals for classes you have not marked day by day.</p><form data-form="opening" data-course="' + c + '" class="inline">' +
-        '<label>Attended<input type="number" min="0" max="999" name="attended" value="' + esc(o.attended || 0) + '"></label>' +
-        '<label>Held<input type="number" min="0" max="999" name="held" value="' + esc(o.held || 0) + '"></label><button>Save</button></form></details></li>';
-    }).join('');
-
+    var waiting = pendingList().length;
     var sim = '';
     if (ui.skipFrom) {
       var to = ui.skipTo && ui.skipTo >= ui.skipFrom ? ui.skipTo : ui.skipFrom;
@@ -392,10 +456,12 @@
       }).join('') + '</tbody></table>' : '<p class="empty">No unmarked classes in those dates.</p>';
     }
 
-    return '<header class="page"><h1>Attendance</h1><p class="muted">Target ' + state.target + '% in each course. + under Attended if you went, under Held if you missed it.</p></header>' + choiceNotice() + '<div class="toolbar"><button type="button" data-act="report">Download attendance report</button></div>' + summaryCard() +
-      '<ul class="att-list">' + rows + '</ul>' +
-      '<section><h2>Check before you skip</h2><form data-form="skip" class="inline"><label>From<input type="date" name="from" required value="' + ui.skipFrom + '" min="' + state.start + '" max="' + state.end + '"></label>' +
-      '<label>To<input type="date" name="to" value="' + ui.skipTo + '" min="' + state.start + '" max="' + state.end + '"></label><button>Show effect</button></form>' + sim + '</section>';
+    return '<header class="page"><h1>Attendance</h1><p class="muted">Tap Present or Absent after a class. Target ' + state.target + '%.</p></header>' + choiceNotice() +
+      summaryCard(waiting ? '<a href="#pending">' + plural(waiting, 'class') + ' still to mark</a>' : '') +
+      '<ul class="att-list">' + classCourses().map(courseCard).join('') + '</ul>' +
+      '<details class="panel" data-id="att-skip"' + (ui.skipFrom ? ' open' : '') + '><summary>Can I skip some days?</summary><form data-form="skip" class="inline"><label>From<input type="date" name="from" required value="' + ui.skipFrom + '" min="' + state.start + '" max="' + state.end + '"></label>' +
+      '<label>To<input type="date" name="to" value="' + ui.skipTo + '" min="' + state.start + '" max="' + state.end + '"></label><button>Show effect</button></form>' + sim + '</details>' +
+      '<div class="toolbar"><button type="button" data-act="report">Download attendance report</button></div>';
   }
 
   function taskList(tasks) {
@@ -408,7 +474,7 @@
   }
 
   function courseOptions(selected, blank) {
-    return (blank ? '<option value="">' + blank + '</option>' : '') + L.coursesOf(state).filter(function (c) { return blank || hasClasses(c) || (course(c).type !== 'Project' && !(c === 'OE3' && L.isOnline(state))); }).map(function (c) {
+    return (blank ? '<option value="">' + blank + '</option>' : '') + L.coursesOf(state).filter(function (c) { return blank || hasClasses(c) || (course(c).type !== 'Project' && !(L.isElective(c) && L.isOnline(state))); }).map(function (c) {
       return '<option value="' + c + '"' + (c === selected ? ' selected' : '') + '>' + esc(short(c)) + '</option>';
     }).join('');
   }
@@ -419,6 +485,16 @@
       '<label>Type<select name="type">' + ['Assignment', 'Quiz', 'Exam', 'Lab file', 'Study', 'Project', 'Other'].map(function (o) { return '<option' + (t && t.type === o ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select></label>' +
       '<label>Course<select name="course">' + courseOptions(t && t.course, 'None') + '</select></label><label>Due<input type="date" name="date" value="' + esc(t ? t.date : sel) + '"></label><button class="primary">' + (t ? 'Save changes' : 'Add') + '</button>' +
       (t ? '<button type="button" data-act="task-cancel">Cancel</button>' : '') + '</form></details>';
+  }
+
+  /* Marks whose class has since left the timetable stay visible, so none goes unnoticed. */
+  function earlierRecords(date) {
+    var keys = L.orphanMarks(state, date).filter(function (k) { return L.coursesOf(state).indexOf(k.split('|')[2]) >= 0; });
+    if (!keys.length) return '';
+    var words = { P: 'Present', A: 'Absent', C: 'Cancelled' };
+    return '<h3>Marked under an earlier timetable</h3><ul class="plain">' + keys.map(function (k) {
+      return '<li>' + esc(short(k.split('|')[2])) + ': ' + words[state.marks[k]] + ' <button type="button" class="link" data-act="drop-mark" data-key="' + esc(k) + '">Remove</button></li>';
+    }).join('') + '</ul>';
   }
 
   function viewPlanner() {
@@ -448,7 +524,7 @@
       '<div class="cal">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (x) { return '<b>' + x + '</b>'; }).join('') + cells + '</div>' +
       '<p class="muted legend"><span><i class="key missing"></i>Not marked</span><span><i class="key absent"></i>Absent</span><span><i class="key holiday"></i>Holiday</span><span><i class="key exam"></i>Quiz or exam</span></p></section>' +
       '<section class="day"><div class="section-head"><h2>' + nice(sel, true) + '</h2>' + (sel <= today() ? markDayButton(sel) : '') + '</div>' +
-      L.eventsOn(sel).map(function (e) { return '<p class="notice">' + esc(e.name) + ' (' + span(e) + ')</p>'; }).join('') + classList(sel, { mark: sel <= today() }) +
+      L.eventsOn(sel).map(function (e) { return '<p class="notice">' + esc(e.name) + ' (' + span(e) + ')</p>'; }).join('') + classList(sel, { mark: sel <= today() }) + earlierRecords(sel) +
       (dayTasks.length ? '<h3>Planned</h3>' + taskList(dayTasks) : '') +
       '<details data-id="day-tools"><summary>Change this day</summary>' +
       (holiday ? '<button type="button" data-act="unholiday">Remove holiday</button>'
@@ -494,7 +570,7 @@
   function viewCourses() {
     var credits = L.coursesOf(state).reduce(function (n, c) { return n + course(c).credits; }, 0);
     var searching = searchText.trim().length > 1;
-    return '<header class="page"><h1>Courses</h1><p class="muted">' + L.coursesOf(state).length + ' courses, ' + credits + ' credits this semester. <a href="#faculty">Faculty list</a></p></header>' + choiceNotice() + '' +
+    return '<header class="page"><h1>Courses</h1><p class="muted">' + L.coursesOf(state).length + ' courses, ' + credits + ' credits in the ' + semName(state.sem) + '. <a href="#faculty">Faculty list</a></p></header>' + choiceNotice() + '' +
       '<input id="syl-search" class="search" type="search" placeholder="Search all syllabus topics" aria-label="Search all syllabus topics" value="' + esc(searchText) + '"><div id="syl-results" aria-live="polite">' + searchResults(searchText) + '</div>' +
       '<ul class="course-list" id="course-cards"' + (searching ? ' hidden' : '') + '>' +
       L.coursesOf(state).map(function (c) {
@@ -519,9 +595,9 @@
     var fold = function (id, h, items) {
       return items.length ? '<details class="fold" data-id="' + id + '-' + c + '"><summary>' + h + '</summary><ol>' + items.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ol></details>' : '';
     };
-    return '<dl class="facts card"><dt>Taught by</dt><dd>' + esc(L.teacherOf(state, c)) + '</dd><dt>Room</dt><dd>' + esc(L.roomOf(state, c)) + '</dd><dt>Classes</dt><dd>' + (slots.join(', ') || 'No timetable slot') + '</dd>' +
+    return '<dl class="facts card"><dt>Taught by</dt><dd>' + esc(L.teacherOf(state, c)) + '</dd><dt>Room</dt><dd>' + esc(L.roomOf(state, c)) + '</dd><dt>Classes</dt><dd>' + (SEM.TIME_NOTES[c] || slots.join(', ') || 'No timetable slot') + '</dd>' +
       (slots.length ? '<dt>Attendance</dt><dd>' + pct(s.pct) + ' (' + s.attended + ' of ' + s.held + ')</dd>' : '') + (k.prereq ? '<dt>Before this</dt><dd>' + esc(k.prereq) + '</dd>' : '') + '</dl>' +
-      (c === 'OE3' && L.isOnline(state) ? '<p class="notice">Massive Open Online Course III, 3 credits. It has no class slot, so there is no attendance to mark. Add its assignment deadlines in the <a href="#planner">Planner</a>.</p>' : k.note ? '<p class="notice">' + esc(k.note) + '</p>' : '') +
+      (L.isElective(c) && L.isOnline(state) ? '<p class="notice">A massive open online course, 3 credits. It has no class slot, so there is no attendance to mark. Add its assignment deadlines in the <a href="#planner">Planner</a>.</p>' : k.note ? '<p class="notice">' + esc(k.note) + '</p>' : '') +
       (p.total ? '<section><h2>' + (next < 0 ? 'Syllabus covered' : 'Study next') + '</h2><p class="muted">' + p.done + ' of ' + p.total + ' topics covered.</p>' +
         (next < 0 ? '' : '<ul class="mods">' + moduleRow(c, next) + '</ul>') + '</section>' : '') +
       fold('co', 'Course outcomes', k.outcomes) + fold('obj', 'Objectives', k.objectives);
@@ -538,7 +614,7 @@
     return '<p class="muted">' + k.modules.length + ' modules, ' + hours + (k.modules[0].hours ? ' hours' : ' labs') + '. ' + p.done + ' of ' + p.total + ' topics covered. Open a module to tick topics off.</p>' +
       '<ul class="mods">' + k.modules.map(function (m, i) { return moduleRow(c, i); }).join('') + '</ul>' +
       courseList('Beyond the syllabus', k.beyond || [], 'ul') +
-      (c === 'OE3' ? '' : '<p class="muted"><a href="' + SEM.SOURCES[state.branch] + '" target="_blank" rel="noopener">Official syllabus book on bitmesra.ac.in (PDF)</a></p>');
+      (L.isElective(c) ? '' : '<p class="muted"><a href="' + SEM.SOURCES[state.branch] + '" target="_blank" rel="noopener">Official syllabus book on bitmesra.ac.in (PDF)</a></p>');
   }
 
   function courseModule(c, i) {
@@ -573,7 +649,7 @@
     var k = course(c);
     var tabs = [['', 'Overview']];
     if (k.modules.length) tabs.push(['syllabus', 'Syllabus']);
-    if (k.evaluation.length && !(c === 'OE3' && L.isOnline(state))) tabs.push(['marks', 'Marks']);
+    if (k.evaluation.length && !(L.isElective(c) && L.isOnline(state))) tabs.push(['marks', 'Marks']);
     if (k.textbooks.length || k.references.length) tabs.push(['books', 'Books']);
     tabs.push(['notes', 'Notes']);
 
@@ -645,11 +721,13 @@
 
   function viewFaculty() {
     var b = branch(), seen = {};
-    b.courses.forEach(function (c) {
-      var codes = c === 'OE3' ? (L.electiveOf(state) && !L.isOnline(state) ? [L.electiveOf(state).faculty] : []) : b.teachers[c] ? b.teachers[c].split(' / ') : [];
+    L.coursesOf(state).forEach(function (c) {
+      var codes = L.isElective(c) ? (L.electiveOf(state) && !L.isOnline(state) ? [L.electiveOf(state).faculty] : []) : b.teachers[c] ? b.teachers[c].split(' / ') : [];
+      var by = (b.byChoice || {})[c];
+      if (by && by[state.choices[by.key]]) codes = [by[state.choices[by.key]].teacher];
       codes.forEach(function (f) { (seen[f] = seen[f] || []).push(c); });
     });
-    return '<p class="back"><a href="#courses">All courses</a></p><header class="page"><h1>Faculty</h1><p>Who teaches ' + state.branch + ' 6th semester, as listed in the timetable.</p></header><ul class="faculty">' +
+    return '<p class="back"><a href="#courses">All courses</a></p><header class="page"><h1>Faculty</h1><p>' + (Object.keys(seen).length ? 'Who teaches ' + state.branch + ' ' + semName(state.sem) + ', as listed in the timetable.' : 'No published timetable names the faculty for this semester.') + '</p></header><ul class="faculty">' +
       Object.keys(seen).map(function (f) {
         return '<li><h2>' + esc(SEM.FACULTY[f]) + '</h2><p>Initials ' + f + '</p><p>' + seen[f].map(function (c) { return '<a href="#course/' + c + '">' + esc(short(c)) + '</a>'; }).join(', ') + '</p></li>';
       }).join('') + '</ul>';
@@ -658,12 +736,12 @@
   function viewSettings() {
     var opt = function (v, label, cur) { return '<option value="' + v + '"' + (String(cur) === String(v) ? ' selected' : '') + '>' + label + '</option>'; };
     var holidays = Object.keys(state.holidays).sort();
-    return '<header class="page"><h1>Settings</h1><p>' + (cloud.user() ? 'Saved on this device and in your account.' : 'Everything is stored on this device only. Nothing is sent anywhere.') + '</p></header>' +
+    return '<header class="page">' + HELP + '<h1>Settings</h1><p>' + (cloud.user() ? 'Saved on this device and in your account.' : 'Everything is stored on this device only. Nothing is sent anywhere.') + '</p></header>' +
       accountCard() +
       '<details class="panel" data-id="set-main" open><summary>Branch and semester</summary><form data-form="settings" class="settings">' +
       '<label>Your name<input name="name" maxlength="40" value="' + esc(state.name) + '"></label>' +
-      '<label>Branch<select name="branch">' + Object.keys(SEM.BRANCHES).map(function (b) { return opt(b, SEM.BRANCHES[b].label, state.branch); }).join('') + '</select></label>' + choiceFields(state.branch) +
-      '<label>Open Elective III<select name="elective">' + opt('', 'Not chosen', state.elective) + SEM.ELECTIVES.map(function (e) { return opt(e.code, e.code + ' (' + (e.online ? 'online course' : SEM.FACULTY[e.faculty] + ', ' + e.room) + ')', state.elective); }).join('') + '</select></label>' +
+      '<label>Semester<select name="sem">' + SEMS.map(function (x) { return opt(x[0], x[1], state.sem); }).join('') + '</select></label>' +
+      '<label>Branch<select name="branch">' + Object.keys(SEM.BRANCHES).map(function (b) { return opt(b, SEM.BRANCHES[b].label, state.branch); }).join('') + '</select></label><div class="plan-fields">' + planFields(state.sem, state.branch, state) + '</div>' +
       '<label>First day of classes<input type="date" name="start" required value="' + state.start + '"></label>' +
       '<label>Last day of classes<input type="date" name="end" required value="' + state.end + '"></label>' +
       '<label>Attendance target (%)<input type="number" name="target" min="1" max="100" required value="' + state.target + '"></label>' +
@@ -676,11 +754,13 @@
       '<p class="muted">' + (ui.protected ? 'This browser has agreed not to clear it to free space.' : 'This browser may clear it if space runs low. Installing the app and saving backups protects you.') + ' Clearing browsing data still removes this copy' + (cloud.user() ? ', and signing in again brings it back.' : ', so keep a backup file.') + '</p>' +
       (ui.days.length ? '<form data-form="snapshot" class="inline"><label>Go back to how things were on<select name="day">' + ui.days.map(function (d) { return '<option value="' + d + '">' + nice(d, true) + '</option>'; }).join('') + '</select></label><button>Restore that day</button></form>' : '') +
       '<p class="muted">' + (state.backedUp ? 'Last backup file: ' + nice(L.iso(new Date(state.backedUp)), true) + '.' : 'No backup file saved yet.') + '</p><div class="toolbar"><button type="button" data-act="export">Save backup</button><label class="button">Restore from file<input type="file" accept=".json,application/json" data-change="import" hidden></label></div></details>' +
+      (window.AndroidApp && window.AndroidApp.remind ? '<details class="panel" data-id="set-remind"><summary>Attendance reminders</summary><p class="muted">A notification at 5 PM on class days that still have something unmarked.</p><button type="button" data-act="reminders">' + (flag('semsix.remind') === 'off' ? 'Turn reminders on' : 'Turn reminders off') + '</button></details>' : '') +
       '<details class="panel" data-id="set-app"><summary>Get the app</summary><p>On a phone, open this site in the browser and choose “Add to Home screen” or “Install app”. It then works without internet.</p>' +
       (installPrompt ? '<button type="button" class="primary" data-act="install">Install on this device</button>' : '') +
       '<p><a href="https://github.com/TheOneAbovELL/sem-planner/releases/latest" target="_blank" rel="noopener">Download the Android app or the single-file version</a></p>' +
-      '<p class="muted">Version ' + CONFIG.version + '. <button type="button" class="link" data-act="update-check">Check for a newer one</button></p></details>' +
-      '<details class="panel" data-id="set-reset"><summary>Start over</summary>' + (cloud.user() ? '<p class="muted">Signs you out and clears this device. The copy in your account stays.</p>' : '') + '<button type="button" class="danger" data-act="reset">Erase data on this device</button></details>';
+      '<p class="muted"><button type="button" class="version" data-act="version">Version ' + CONFIG.version + '</button>. <button type="button" class="link" data-act="update-check">Check for a newer one</button></p></details>' +
+      '<details class="panel" data-id="set-reset"><summary>Start over</summary>' + (cloud.user() ? '<p class="muted">Signs you out and clears this device. The copy in your account stays.</p>' : '') + '<button type="button" class="danger" data-act="reset">Erase data on this device</button></details>' +
+      '<section class="card contact"><h2>Help and contact</h2><p class="muted">Found something wrong, or need a hand? Write to <a href="mailto:' + CONTACT + '?subject=Sem%20Planner%20' + CONFIG.version + '">' + CONTACT + '</a>.</p><button type="button" data-act="guide">How this app works</button></section>';
   }
 
   function accountCard() {
@@ -740,13 +820,59 @@
   }
 
   function viewSetup() {
-    return '<div class="setup">' + (keeps ? '' : NOT_KEEPING) + '<h1>Your 6th semester, in one place</h1><p>Timetable, attendance, syllabus and deadlines for BIT Mesra, Patna Campus, Spring 2027.</p>' +
+    return '<div class="setup">' + (keeps ? '' : NOT_KEEPING) + '<h1>Your semester, in one place</h1><p>Timetable, attendance, syllabus and deadlines for B.Tech at BIT Mesra, Patna Campus, Spring 2027.</p>' +
       '<form data-form="setup"><label>Your name (optional)<input name="name" maxlength="40" autocomplete="given-name"></label>' +
-      '<fieldset><legend>Choose your branch</legend>' + Object.keys(SEM.BRANCHES).map(function (b) {
+      '<fieldset class="sem-pick"><legend>Semester</legend><div>' + SEMS.map(function (x) {
+        return '<label><input type="radio" name="sem" value="' + x[0] + '" required><span>' + x[1] + '</span></label>';
+      }).join('') + '</div></fieldset>' +
+      '<fieldset><legend>Branch</legend>' + Object.keys(SEM.BRANCHES).map(function (b) {
         return '<label class="choice"><input type="radio" name="branch" value="' + b + '" required><span><b>' + b + '</b>' + SEM.BRANCHES[b].name + '</span></label>';
-      }).join('') + '</fieldset>' + choiceFields('') + '<label>Open Elective III (you can choose later)<select name="elective"><option value="">Not decided</option>' + SEM.ELECTIVES.map(function (e) { return '<option value="' + e.code + '">' + e.code + ' (' + (e.online ? 'online course' : SEM.FACULTY[e.faculty]) + ')</option>'; }).join('') + '</select></label><button class="primary">Open my timetable</button></form>' +
+      }).join('') + '</fieldset><div class="plan-fields"></div><button class="primary">Open my timetable</button></form>' +
       (cloud.enabled ? '<p><a href="#account">I already have an account</a></p>' : '') +
       '<p class="muted">Your data stays on this device' + (cloud.enabled ? ' unless you make an account' : '') + '.</p></div>';
+  }
+
+  /* ---------- guide ---------- */
+  function guideHTML() {
+    var items = [
+      ['attendance', 'Mark every class', 'Tap Present or Absent. Anything you miss stays under To be marked.'],
+      ['week', 'Your timetable', 'Today shows what is on and what is next. You can edit any day under Week.'],
+      ['planner', 'Plan ahead', 'Add work and exams, mark holidays, and check what skipping a day would cost.'],
+      ['courses', 'Syllabus and marks', 'Modules, books, topics to tick off, and the marks you still need.']
+    ];
+    if (cloud.enabled) items.push(['settings', 'Sign in to sync', 'An account keeps a copy online for your phone and laptop. Other students cannot read it; the person who runs this site can.']);
+    return '<h2 id="guide-title" tabindex="-1" autofocus>How Sem Planner works</h2><ul>' + items.map(function (i) {
+      return '<li><svg class="icon" aria-hidden="true"><use href="#i-' + i[0] + '"/></svg><div><h3>' + i[1] + '</h3><p>' + i[2] + '</p></div></li>';
+    }).join('') + '</ul><div class="toolbar">' + (cloud.enabled && !cloud.user() ? '<button type="button" class="primary" data-act="guide-signin">Sign in or create account</button><button type="button" data-act="guide-close">Later</button>' : '<button type="button" class="primary" data-act="guide-close">Got it</button>') + '</div>';
+  }
+  var guide = document.getElementById('guide');
+  function openGuide() {
+    if (!guide.showModal || guide.open) return;
+    guide.innerHTML = guideHTML();
+    guide.showModal();
+    guide.scrollTop = 0;
+  }
+  function closeGuide() { flag(GUIDE_KEY, '1'); if (guide.open) guide.close(); }
+  guide.addEventListener('cancel', function () { flag(GUIDE_KEY, '1'); });
+
+  /* The count of unmarked classes sits on the tabs that deal with it. */
+  function showWaiting() {
+    var n = pendingList().length;
+    document.querySelectorAll('#nav .badge').forEach(function (b) { b.textContent = n > 99 ? '99+' : n; b.hidden = !n; });
+    remind();
+  }
+  /* The Android app raises the notification; it only needs to know which days still want one. */
+  function remind() {
+    if (!window.AndroidApp || !window.AndroidApp.remind) return;
+    var days = [];
+    if (state.branch && flag('semsix.remind') !== 'off') {
+      var d = today() < state.start ? state.start : today(), guard = 0;
+      while (d <= state.end && days.length < 30 && guard++ < 90) {
+        if (L.sessionsOn(state, d).some(function (x) { return !state.marks[x.key]; })) days.push(new Date(d + 'T17:00:00').getTime());
+        d = L.addDays(d, 1);
+      }
+    }
+    window.AndroidApp.remind(days.filter(function (t) { return t > Date.now(); }).join(','));
   }
 
   /* ---------- rendering ---------- */
@@ -755,7 +881,8 @@
     return { name: parts[0] || 'today', arg: parts[1], sub: parts[2] };
   }
 
-  var shownRoute = null;
+  var shownRoute = null, shownTab = 0;
+  var TAB_ORDER = ['today', 'week', 'attendance', 'planner', 'courses', 'settings'];
   function themeIsDark() {
     return state.theme === 'dark' || (state.theme === 'auto' && !window.matchMedia('(prefers-color-scheme: light)').matches);
   }
@@ -788,17 +915,23 @@
       return;
     }
     nav.hidden = false;
-    var views = { today: viewToday, week: viewWeek, attendance: viewAttendance, planner: viewPlanner, courses: viewCourses, calendar: viewCalendar, faculty: viewFaculty, settings: viewSettings };
+    var views = { pending: viewPending, today: viewToday, week: viewWeek, attendance: viewAttendance, planner: viewPlanner, courses: viewCourses, calendar: viewCalendar, faculty: viewFaculty, settings: viewSettings };
     if (cloud.enabled) views.account = viewAccount;
     var name = r.name, html;
     if (name === 'course' && branch().courses.indexOf(r.arg) >= 0) { html = viewCourse(r.arg, r.sub); name = 'courses'; }
-    else { if (!views[name]) name = 'today'; html = views[name](); if (name === 'faculty') name = 'courses'; if (name === 'calendar') name = 'planner'; if (name === 'account') name = 'settings'; }
+    else { if (!views[name]) name = 'today'; html = views[name](); if (name === 'faculty') name = 'courses'; if (name === 'calendar') name = 'planner'; if (name === 'account') name = 'settings'; if (name === 'pending') name = 'today'; }
+    if (entering) {
+      var at = TAB_ORDER.indexOf(name);
+      main.dataset.dir = at > shownTab ? 'next' : at < shownTab ? 'back' : '';
+      shownTab = at;
+    }
     main.innerHTML = html;
     main.querySelectorAll('details[data-id]').forEach(function (d) { if (d.dataset.id in open) d.open = open[d.dataset.id]; });
     nav.querySelectorAll('a[data-tab]').forEach(function (a) {
       if (a.dataset.tab === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     restoreFocus(focus);
+    showWaiting();
     var railBox = main.querySelector('.rail-scroll'), line = railBox && railBox.querySelector('.now-line');
     if (line) railBox.scrollLeft = line.offsetLeft - railBox.clientWidth / 2;
   }
@@ -836,16 +969,19 @@
       if (state.marks[k] === el.dataset.v) delete state.marks[k]; else state.marks[k] = el.dataset.v;
       commit();
     },
-    step: function (el) {
-      var c = el.dataset.id, field = el.dataset.key, d = Number(el.dataset.v) * L.units(state, c);
-      var o = state.opening[c] || { held: 0, attended: 0 };
-      var held = o.held + d, attended = o.attended + (field === 'attended' ? d : 0);
-      if (held < 0 || attended < 0 || attended > held) {
-        toast(field === 'held' && o.held > 0 ? 'Use − under Attended for that class.' : 'That class was marked on a day. Change it in the Planner.');
+    /* Marks the oldest class of this course that is waiting, or today's. With
+       neither, the class is added to the totals, so nothing is counted twice. */
+    log: function (el) {
+      var c = el.dataset.id, v = el.dataset.v, word = v === 'P' ? 'present' : 'absent';
+      var open = pendingList().concat(L.sessionsOn(state, today())).filter(function (x) { return x.course === c && !state.marks[x.key]; })[0];
+      if (open) {
+        undoable('Marked ' + word + ' for ' + nice(open.date) + ', ' + L.timesOf(open).start + '.', function () { state.marks[open.key] = v; });
         return;
       }
-      state.opening[c] = { held: held, attended: attended };
-      commit();
+      undoable('Added one ' + word + ' class.', function () {
+        var units = L.units(state, c), o = state.opening[c] || { held: 0, attended: 0 };
+        state.opening[c] = { held: o.held + units, attended: o.attended + (v === 'P' ? units : 0) };
+      });
     },
     'task-edit': function (el) {
       ui.editing = el.dataset.id;
@@ -864,6 +1000,28 @@
       cloud.resetPassword(f.value).then(function () { toast('If that email has an account, a reset link is on its way.'); }, function (e) { toast(e.message); });
     },
     'sync-now': function () { syncNow(); },
+    version: function () {
+      taps = Date.now() - tapped < 1200 ? taps + 1 : 1;
+      tapped = Date.now();
+      if (taps === 7) { taps = 0; toast('Developed by TheOneAbovELL'); }
+    },
+    guide: openGuide,
+    'guide-close': closeGuide,
+    'guide-signin': function () { closeGuide(); location.hash = 'account'; },
+    'nudge-off': function () { flag(NUDGE_KEY, '1'); render(); },
+    reminders: function () {
+      var off = flag('semsix.remind') === 'off';
+      flag('semsix.remind', off ? 'on' : 'off');
+      render();
+      toast(off ? 'Reminders on.' : 'Reminders off.');
+    },
+    'week-reset': function () {
+      if (!confirm('Replace your edited week? Attendance already marked stays.')) return;
+      undoable('Week restored.', function () {
+        [1, 2, 3, 4, 5].forEach(function (d) { delete state.custom[L.customKey(state, d)]; });
+      });
+    },
+    'drop-mark': function (el) { undoable('Record removed.', function () { delete state.marks[el.dataset.key]; }); },
     'sign-out': function () { cloud.signOut(); render(); toast('Signed out. Your data is still on this device.'); },
     'sign-out-clear': function () {
       syncNow().then(function () {
@@ -888,8 +1046,9 @@
       });
     },
     'mark-past': function () {
-      var list = L.unmarkedBefore(state, today());
-      undoable(plural(list.length, 'earlier class') + ' marked present.', function () { list.forEach(function (x) { state.marks[x.key] = 'P'; }); });
+      var list = pendingList();
+      if (list.length > 3 && !confirm('Mark ' + list.length + ' classes as present? Do this only if you attended all of them.')) return;
+      undoable(plural(list.length, 'class') + ' marked present.', function () { list.forEach(function (x) { state.marks[x.key] = 'P'; }); });
     },
     'mark-day': function (el) {
       undoable('Marked present.', function () {
@@ -913,13 +1072,13 @@
     weekday: function (el) { ui.weekDay = Number(el.dataset.v); render(); },
     print: function () { window.print(); },
     report: function () {
-      download('sem6-attendance-' + today() + '.csv', 'text/csv', '\ufeff' + L.reportCSV(state, today()));
+      download('attendance-sem' + state.sem + '-' + today() + '.csv', 'text/csv', '\ufeff' + L.reportCSV(state, today()));
       toast('Attendance report saved.');
     },
     ics: function () {
       var stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
-      download('sem6-' + state.branch.toLowerCase() + '.ics', 'text/calendar', L.toICS(state, stamp));
-      toast('Calendar file saved. Open it to add the classes with 10 minute reminders.');
+      download('timetable-sem' + state.sem + '-' + state.branch.toLowerCase() + '.ics', 'text/calendar', L.toICS(state, stamp));
+      toast('Calendar file saved. Open it to add the classes, with a reminder to mark them each evening.');
     },
     select: function (el) { ui.selected = el.dataset.date; render(); },
     month: function (el) {
@@ -932,16 +1091,17 @@
     unholiday: function () { reschedule('', ui.selected, function () { delete state.holidays[ui.selected]; }); },
     'drop-holiday': function (el) { reschedule('', el.dataset.date, function () { delete state.holidays[el.dataset.date]; }); },
     'remove-extra': function (el) {
-      state.extras = state.extras.filter(function (x) { return x.id !== el.dataset.id; });
-      Object.keys(state.marks).forEach(function (k) { if (k.split('|')[1] === 'x' + el.dataset.id) delete state.marks[k]; });
-      commit();
+      undoable('Extra class removed.', function () {
+        state.extras = state.extras.filter(function (x) { return x.id !== el.dataset.id; });
+        Object.keys(state.marks).forEach(function (k) { if (k.split('|')[1] === 'x' + el.dataset.id) delete state.marks[k]; });
+      });
     },
     'task-delete': function (el) {
       undoable('Deleted.', function () { state.tasks = state.tasks.filter(function (t) { return t.id !== el.dataset.id; }); });
     },
     export: function () {
       state.backedUp = Date.now();
-      download('sem6-backup-' + today() + '.json', 'application/json', JSON.stringify(state, null, 2));
+      download('sem-planner-backup-' + today() + '.json', 'application/json', JSON.stringify(state, null, 2));
       commit();
     },
     install: function () { if (installPrompt) installPrompt.prompt(); },
@@ -965,7 +1125,16 @@
       });
       return false;
     },
-    setup: function (f) { setTimeout(refreshStorageInfo, 500); state.branch = f.get('branch'); state.name = f.get('name').trim(); state.elective = f.get('elective'); state.choices = choicesFrom(f); location.hash = 'today'; },
+    setup: function (f) {
+      setTimeout(refreshStorageInfo, 500);
+      state.sem = Number(f.get('sem'));
+      state.branch = f.get('branch');
+      state.name = f.get('name').trim();
+      state.elective = f.get('elective') || '';
+      state.choices = choicesFrom(f);
+      location.hash = 'today';
+      if (!flag(GUIDE_KEY)) setTimeout(openGuide, 350);
+    },
     opening: function (f, el) {
       var held = Math.max(0, parseInt(f.get('held'), 10) || 0), att = Math.max(0, parseInt(f.get('attended'), 10) || 0);
       if (att > held) { toast('Attended cannot be more than held.'); return false; }
@@ -1022,27 +1191,52 @@
     },
     settings: function (f) {
       if (f.get('end') < f.get('start')) { toast('The last day must be after the first day.'); return false; }
-      var choices = choicesFrom(f);
-      /* Choices made for another branch are kept. */
-      if (!(SEM.BRANCHES[f.get('branch')] || {}).choices) choices = state.choices;
-      var branchChanged = f.get('branch') !== state.branch, electiveChanged = f.get('elective') !== state.elective || L.stable(choices) !== L.stable(state.choices);
-      var apply = function () {
-        ['name', 'branch', 'elective', 'start', 'end', 'labCount', 'theme'].forEach(function (k) { state[k] = String(f.get(k)).trim(); });
-        state.target = Number(f.get('target'));
-        state.choices = choices;
-        ui.selected = ui.month = null;
-        shownRoute = null;
-      };
-      if (branchChanged || electiveChanged) { reschedule('Settings saved.', null, apply); return false; }
-      apply();
+      /* Choices made for another branch or semester are kept, and so is every mark. */
+      var choices = Object.assign({}, state.choices);
+      var plan = SEM.PLANS[f.get('sem')][f.get('branch')];
+      (plan.choices || []).forEach(function (c) { delete choices[c.key]; });
+      Object.assign(choices, choicesFrom(f));
+      ['name', 'branch', 'start', 'end', 'labCount', 'theme'].forEach(function (k) { state[k] = String(f.get(k)).trim(); });
+      state.sem = Number(f.get('sem'));
+      state.elective = f.get('elective') || '';
+      if (state.elective && !L.electiveOf(state)) state.elective = '';
+      state.target = Number(f.get('target'));
+      state.choices = choices;
+      ui.selected = ui.month = ui.weekDay = null;
+      shownRoute = null;
       toast('Settings saved.');
     }
   };
+
+  /* Rewrites one day of the week, dropping whatever the new class now covers. */
+  function editDay(period, make) {
+    var d = ui.weekDay || 1;
+    var slots = L.daySlots(state, d).map(function (x) { return [x[0], x[1], x[2] || 1]; });
+    var old = slots.filter(function (x) { return x[0] === period; })[0];
+    var next = make(old);
+    var end = next ? period + next[2] - 1 : period;
+    slots = slots.filter(function (x) { return x[0] !== period && !(next && x[0] > period && x[0] <= end); });
+    if (next) slots.push(next);
+    state.custom[L.customKey(state, d)] = slots.sort(function (a, b) { return a[0] - b[0]; });
+    commit();
+  }
 
   var changes = {
     'task-done': function (el) { state.tasks.forEach(function (t) { if (t.id === el.dataset.id) t.done = el.checked; }); commit(); },
     topic: function (el) { if (el.checked) state.topics[el.dataset.id] = 1; else delete state.topics[el.dataset.id]; commit(); },
     note: function (el) { state.notes[el.dataset.id] = el.value; save(); },
+    slot: function (el) {
+      var period = Number(el.dataset.period), c = el.value;
+      editDay(period, function (old) {
+        if (!c) return null;
+        var len = old ? old[2] || 1 : course(c).type === 'Lab' ? (course(c).periods || 3) : 1;
+        return [period, c, Math.min(len, SEM.PERIODS.length - period + 1)];
+      });
+    },
+    'slot-length': function (el) {
+      var period = Number(el.dataset.period);
+      editDay(period, function (old) { return [period, old[1], Number(el.value)]; });
+    },
     import: function (el) {
       var file = el.files[0];
       if (!file) return;
@@ -1057,7 +1251,7 @@
           state.saved = newest;
           commit();
           toast('Backup restored.');
-        } catch (e) { toast('That file is not a Sem Six backup.'); }
+        } catch (e) { toast('That file is not a Sem Planner backup.'); }
       };
       reader.readAsText(file);
     }
@@ -1074,7 +1268,10 @@
     if (forms[el.dataset.form](new FormData(el), el) !== false) commit();
   });
   document.addEventListener('change', function (e) {
-    if (e.target.name === 'branch') e.target.form.querySelectorAll('.branch-choices').forEach(function (box) { box.hidden = box.dataset.for !== e.target.value; });
+    if (e.target.name === 'branch' || e.target.name === 'sem') {
+      var f = new FormData(e.target.form), box = e.target.form.querySelector('.plan-fields');
+      if (box && f.get('sem') && f.get('branch')) box.innerHTML = planFields(f.get('sem'), f.get('branch'), state);
+    }
     var el = e.target.closest('[data-change]');
     if (el) changes[el.dataset.change](el);
   });
@@ -1102,7 +1299,10 @@
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installPrompt = e; });
 
   /* Keep the Today screen current. */
-  setInterval(function () { if (state.branch && route().name === 'today' && !document.hidden) render(); }, 60000);
+  setInterval(function () {
+    if (!state.branch || document.hidden) return;
+    if (route().name === 'today') render(); else showWaiting();
+  }, 60000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && route().name === 'today') render(); });
 
   window.addEventListener('online', function () { scheduleSync(500); });
@@ -1110,6 +1310,11 @@
   setInterval(function () { if (!document.hidden) scheduleSync(0); }, 60000);
 
   render();
+  var splash = document.getElementById('splash');
+  if (splash) setTimeout(function () {
+    splash.classList.add('done');
+    setTimeout(function () { splash.remove(); }, 400);
+  }, Math.max(0, 650 - performance.now()));
   recover().then(function () { refreshStorageInfo(); scheduleSync(0); });
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && document.querySelector('link[rel=manifest]')) {

@@ -99,7 +99,10 @@ test('calendar export has one event per class', () => {
   const s = state({ end: '2027-01-08', branch: 'AIML' });
   const ics = L.toICS(s, '20261230T000000Z');
   const exams = SEM.EVENTS.filter((e) => e.type === 'exam').length;
-  assert.strictEqual(ics.split('BEGIN:VEVENT').length - 1, L.sessionsBetween(s, s.start, s.end).length + exams);
+  const classes = L.sessionsBetween(s, s.start, s.end);
+  const classDays = new Set(classes.map((x) => x.date)).size;
+  assert.strictEqual(ics.split('BEGIN:VEVENT').length - 1, classes.length + classDays + exams);
+  assert.strictEqual(ics.split('SUMMARY:Mark today').length - 1, classDays);
   assert.ok(ics.includes('DTSTART:20270105T100000'));
 });
 
@@ -182,7 +185,10 @@ test('dark is the default, and a theme chosen in this version is kept', () => {
 test('every module has its printed syllabus text', () => {
   const data = require('../js/data.js'), text = require('../js/syllabus.js');
   Object.keys(data.COURSES).forEach((c) => {
-    assert.strictEqual((text[c] || []).length, data.COURSES[c].modules.length, c);
+    const mods = data.COURSES[c].modules;
+    /* A lab given as a list of experiments has no separate printed paragraph. */
+    if (mods.length === 1 && mods[0].title === 'List of experiments' && !(text[c] || []).length) return;
+    assert.strictEqual((text[c] || []).length, mods.length, c);
   });
 });
 
@@ -233,4 +239,71 @@ test('a first sign-in on an empty device takes the account data', () => {
   const cloud = L.normalise(state({ branch: 'AIML', name: 'A', marks: { '2027-01-11|2|DL': 'P' } }));
   const m = L.merge(null, L.defaultState(), cloud);
   assert.ok(L.same(m, cloud));
+});
+
+const picksOf = (plan) => plan.choices.reduce((all, c) => all.flatMap((p) => c.options.map(([v]) => Object.assign({ [c.key]: v }, p))), [{}]);
+
+test('every semester: no clashes, known courses, and a teacher for each timetabled class', () => {
+  for (const sem of [2, 4, 6]) {
+    for (const [name, plan] of Object.entries(SEM.PLANS[sem])) {
+      for (const choices of picksOf(Object.assign({ choices: [] }, plan))) {
+        const s = state({ branch: name, sem, choices });
+        L.coursesOf(s).forEach((c) => assert.ok(SEM.COURSES[c], sem + name + c));
+        for (const day of [1, 2, 3, 4, 5]) {
+          const used = new Set();
+          for (const [p, c, len = 1] of L.weekSlots(s, day)) {
+            assert.ok(plan.courses.includes(c), sem + ' ' + name + ' ' + c);
+            for (let i = p; i < p + len; i++) { assert.ok(i <= 7 && !used.has(i), sem + ' ' + name + ' day ' + day + ' period ' + i); used.add(i); }
+          }
+        }
+        if (sem === 4) {
+          L.timetabled(name, s).filter((c) => c !== 'OE1').forEach((c) => assert.notStrictEqual(L.teacherOf(s, c), 'Not printed', name + ' ' + c));
+        }
+      }
+    }
+  }
+});
+
+test('4th semester credits match the course structures', () => {
+  const credits = { CSE: 25.5, AIML: 25.5, ECE: 21, EEE: 24.5, ME: 24, CE: 24 };
+  for (const [name, plan] of Object.entries(SEM.PLANS[4])) {
+    for (const choices of picksOf(plan)) {
+      const s = state({ branch: name, sem: 4, choices });
+      assert.strictEqual(L.coursesOf(s).reduce((n, c) => n + SEM.COURSES[c].credits, 0), credits[name], name);
+    }
+  }
+});
+
+test('2nd semester follows the first year group and starts with an empty week', () => {
+  const s = state({ sem: 2, choices: { group1: 'P' } });
+  assert.strictEqual(L.coursesOf(s).reduce((n, c) => n + SEM.COURSES[c].credits, 0), 22.5);
+  assert.strictEqual(L.coursesOf(state({ sem: 2, choices: { group1: 'C' } })).reduce((n, c) => n + SEM.COURSES[c].credits, 0), 22);
+  assert.strictEqual(L.sessionsOn(s, '2027-01-05').length, 0);
+});
+
+test('a day the student rearranged replaces the printed one, and bad entries are dropped', () => {
+  const raw = state({ sem: 2, choices: { group1: 'P' }, custom: { 'CSE|2|2': [[1, 'MA2', 1], [1, 'PHY', 1], [2, 'PHYL', 3], [7, 'BEE', 3], [5, 'nope', 1]], 'junk': [] } });
+  const s = L.normalise(raw);
+  assert.deepStrictEqual(s.custom, { 'CSE|2|2': [[1, 'MA2', 1], [2, 'PHYL', 3]] });
+  assert.deepStrictEqual(L.sessionsOn(s, '2027-01-05').map((x) => [x.period, x.course, x.len]), [[1, 'MA2', 1], [2, 'PHYL', 3]]);
+  s.marks['2027-01-05|2|PHYL'] = 'P';
+  assert.strictEqual(L.stats(s, 'PHYL').held, 3);
+});
+
+test('ended classes without a mark are waiting, including today', () => {
+  const s = state();
+  assert.strictEqual(L.pending(s, '2027-01-05', 0).length, 0);
+  const at1030 = L.pending(s, '2027-01-05', 10 * 60 + 55).map((x) => x.course);
+  assert.deepStrictEqual(at1030, ['ML']);
+  assert.ok(L.pending(s, '2027-01-07', 0).length > 1);
+});
+
+test('a save from an older version cannot erase newer records', () => {
+  const base = state({ sem: 4, marks: { '2027-01-05|1|FLAT': 'P', '2027-01-06|1|MLL': 'P' }, notes: { FLAT: 'x' } });
+  const older = L.normalise({ branch: 'CSE', marks: {} });
+  L.keepNewer(base, older);
+  const m = L.merge(base, L.normalise(base), older);
+  assert.strictEqual(m.sem, 4);
+  assert.deepStrictEqual(m.marks, { '2027-01-05|1|FLAT': 'P' });
+  assert.strictEqual(m.notes.FLAT, 'x');
 });

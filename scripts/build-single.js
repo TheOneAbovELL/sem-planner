@@ -11,5 +11,5 @@ let html = read('index.html')
 html = html.replace(/<script src="(js\/[a-z]+\.js)"><\/script>/g, (_, f) => '<script>\n' + read(f) + '</script>');
 
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
-fs.writeFileSync(path.join(root, 'dist', 'sem-six.html'), html);
-console.log('dist/sem-six.html written');
+fs.writeFileSync(path.join(root, 'dist', 'sem-planner.html'), html);
+console.log('dist/sem-planner.html written');

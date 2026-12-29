@@ -94,7 +94,8 @@
     function pull(s) {
       return request(docUrl(s.uid), { headers: { Authorization: 'Bearer ' + s.idToken } }).then(function (doc) {
         var text = doc.fields && doc.fields.data && doc.fields.data.stringValue;
-        return { data: text ? L.normalise(JSON.parse(text)) : null, updateTime: doc.updateTime };
+        var raw = text ? JSON.parse(text) : null;
+        return { data: raw ? L.normalise(raw) : null, older: !!raw && raw.sem === undefined, updateTime: doc.updateTime };
       }, function (e) {
         if (e.status === 404) return { data: null, updateTime: null };
         throw e;
@@ -119,6 +120,7 @@
             var meta = load(META_KEY);
             /* Without a branch the device holds nothing, so nothing counts as deleted here. */
             var base = meta && meta.uid === s.uid && local.branch ? meta.base : null;
+            if (remote.older) L.keepNewer(base, remote.data);
             var merged = remote.data ? L.merge(base, local, remote.data) : local;
             var finish = function () {
               return { state: merged, done: function () { keep(META_KEY, { uid: s.uid, base: merged, at: now() }); } };
