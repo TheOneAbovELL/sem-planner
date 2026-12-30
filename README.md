@@ -42,6 +42,14 @@ Module wording is copied from these books, with obvious misprints corrected. Whe
 
 **Sem Planner works best on your phone**: mark a class as you leave it, open it without internet, and on Android answer straight from the notification. It is free, with no viruses, ads or trackers. The [install guide](https://theoneabovell.github.io/sem-planner/#phone) has the steps.
 
+### iPhone and iPad
+
+1. Open the [site](https://theoneabovell.github.io/sem-planner/) in Safari.
+2. Tap **Share**, choose **Add to Home Screen**, then **Add**.
+3. Open it from the new icon, pick your semester and branch, and sign in.
+
+After each class tap **Present** or **Absent**. For a daily reminder, open **Week** and tap **Add classes to my calendar**.
+
 The Android app asks only to use the internet, show notifications and restart its reminders. It is built and signed by GitHub from the code in this repository. It is not on the Play Store, so Android may warn that it does not know it: download it only from the releases here.
 
 | Device | How |

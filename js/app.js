@@ -414,9 +414,13 @@
         'Tap Install, open Sem Planner and allow notifications.'
       ]) + '<p><a class="button primary" href="' + APK + '">Download the Android app</a></p>' +
       '<p class="muted">The app is not on the Play Store, so Android or Play Protect may warn that it does not know it. Download it only from this page or the project’s GitHub releases.</p>') + '</section>';
-    var iphone = '<section class="card"><h2>iPhone and iPad</h2>' + (window.IOSApp ? '<p>You are using the iPhone app.</p>' : onIOS() && installed() ? '<p>Installed on your Home Screen.</p>'
-      : '<p>The quickest way, with nothing to download. Open this site in Safari, then:</p>' + iosSteps() + '<p class="muted">Add it before you start marking: the Home Screen app keeps its own data.</p>' +
-        '<h3>The native app</h3><p>It adds Present and Absent on notifications. Apple does not let an iPhone open a downloaded app by itself, so you sign it with your own Apple ID using <a href="https://sidestore.io">SideStore</a> or <a href="https://sideloadly.io">Sideloadly</a> on a computer. With a free Apple ID it has to be refreshed every 7 days.</p><p><a class="button" href="' + IPA + '">Download the iPhone app file</a></p>') + '</section>';
+    var iphone = '<section class="card"><h2>iPhone and iPad</h2>' + (window.IOSApp ? '<p>You are using the iPhone app.</p>' :
+      (onIOS() && installed() ? '<p>Installed on your Home Screen.</p>' : '<h3>Install</h3><p>Open this site in Safari, then:</p>' + iosSteps()) +
+      '<h3>Use</h3>' + steps([
+        'Choose your semester and branch once, then sign in so your attendance is saved.',
+        'After each class, tap Present or Absent. Missed ones wait under To be marked.',
+        'For a daily reminder, open Week and tap Add classes to my calendar.'
+      ]) + '<p class="muted">A <a href="' + IPA + '">native app file</a> with notification buttons is also available. It needs a computer with <a href="https://sideloadly.io">Sideloadly</a> and your Apple ID, again every 7 days.</p>') + '</section>';
     var order = onIOS() ? iphone + android : android + iphone;
     return (state.branch ? '' : '<p><a href="#today">Back</a></p>') +
       '<header class="page"><h1>Get Sem Planner on your phone</h1><p class="muted">The phone is where it works best: mark a class as you walk out of it, and it opens without internet.</p></header>' +
