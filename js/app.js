@@ -204,12 +204,14 @@
     return open > 1 ? '<button type="button" data-act="mark-day" data-date="' + date + '">Mark all present</button>' : '';
   }
 
+  /* The Android and iPhone apps offer the page the same calls. */
+  function nativeApp() { return window.AndroidApp || window.IOSApp; }
   function onIOS() { return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
   function onAndroid() { return /Android/.test(navigator.userAgent); }
   function installed() { return navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches; }
 
   function download(name, mime, text) {
-    if (window.AndroidApp) { window.AndroidApp.save(name, mime, text); return; }
+    if (nativeApp()) { nativeApp().save(name, mime, text); return; }
     /* The iPhone Home Screen app has no downloads folder to drop a link into. */
     if (onIOS() && installed() && navigator.canShare && window.File) {
       var file = new File([text], name, { type: mime });
@@ -379,13 +381,13 @@
   }
   /* On iPhone the Home Screen app keeps its own data, so it is best added before anything is entered. */
   function iosPrompt(dismissible) {
-    if (!onIOS() || installed() || window.AndroidApp || (dismissible && flag('semsix.ios'))) return '';
+    if (!onIOS() || installed() || nativeApp() || (dismissible && flag('semsix.ios'))) return '';
     return '<div class="card prompt"><div><h2>Add Sem Planner to your Home Screen</h2>' + iosSteps() + '<p class="muted">Safari can clear a website’s data if you do not open it for a week. The Home Screen app is safe from that. It keeps its own data, so sign in or add it before you start marking.</p></div>' +
       (dismissible ? '<button type="button" data-act="ios-off">Not now</button>' : '') + '</div>';
   }
   function getApp() {
     var latest = 'https://github.com/TheOneAbovELL/sem-planner/releases/latest';
-    if (window.AndroidApp) return '<p>You are using the Android app.</p>';
+    if (nativeApp()) return '<p>You are using the ' + (window.IOSApp ? 'iPhone' : 'Android') + ' app. <a href="' + latest + '/download/sem-planner.' + (window.IOSApp ? 'ipa' : 'apk') + '">Download the newest version</a></p>';
     if (onIOS()) {
       return installed() ? '<p>Installed on your Home Screen. It opens full screen and works without internet.</p>'
         : '<p>On iPhone and iPad the app is added from the browser:</p>' + iosSteps();
@@ -400,31 +402,33 @@
 
   var SITE = 'https://theoneabovell.github.io/sem-planner/';
   var APK = 'https://github.com/TheOneAbovELL/sem-planner/releases/latest/download/sem-planner.apk';
+  var IPA = 'https://github.com/TheOneAbovELL/sem-planner/releases/latest/download/sem-planner.ipa';
   function steps(list) { return '<ol class="steps-list">' + list.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ol>'; }
 
   function viewPhone() {
     var android = '<section class="card"><h2>Android</h2>' +
-      (window.AndroidApp ? '<p>You are using the Android app.</p>' : steps([
+      (nativeApp() ? '<p>You are using the ' + (window.IOSApp ? 'iPhone' : 'Android') + ' app.</p>' : steps([
         'Tap Download the Android app below, on your phone.',
         'Open the downloaded file, sem-planner.apk.',
         'Android asks to allow installs from your browser. Allow it for this one install. You can turn it off again afterwards.',
         'Tap Install, open Sem Planner and allow notifications.'
       ]) + '<p><a class="button primary" href="' + APK + '">Download the Android app</a></p>' +
       '<p class="muted">The app is not on the Play Store, so Android or Play Protect may warn that it does not know it. Download it only from this page or the project’s GitHub releases.</p>') + '</section>';
-    var iphone = '<section class="card"><h2>iPhone and iPad</h2>' + (onIOS() && installed() ? '<p>Installed on your Home Screen.</p>'
-      : '<p>Nothing to download. Open this site in Safari, then:</p>' + iosSteps() + '<p class="muted">Add it before you start marking: the Home Screen app keeps its own data.</p>') + '</section>';
+    var iphone = '<section class="card"><h2>iPhone and iPad</h2>' + (window.IOSApp ? '<p>You are using the iPhone app.</p>' : onIOS() && installed() ? '<p>Installed on your Home Screen.</p>'
+      : '<p>The quickest way, with nothing to download. Open this site in Safari, then:</p>' + iosSteps() + '<p class="muted">Add it before you start marking: the Home Screen app keeps its own data.</p>' +
+        '<h3>The native app</h3><p>It adds Present and Absent on notifications. Apple does not let an iPhone open a downloaded app by itself, so you sign it with your own Apple ID using <a href="https://sidestore.io">SideStore</a> or <a href="https://sideloadly.io">Sideloadly</a> on a computer. With a free Apple ID it has to be refreshed every 7 days.</p><p><a class="button" href="' + IPA + '">Download the iPhone app file</a></p>') + '</section>';
     var order = onIOS() ? iphone + android : android + iphone;
     return (state.branch ? '' : '<p><a href="#today">Back</a></p>') +
       '<header class="page"><h1>Get Sem Planner on your phone</h1><p class="muted">The phone is where it works best: mark a class as you walk out of it, and it opens without internet.</p></header>' +
-      (onIOS() || onAndroid() || window.AndroidApp ? '' : '<section class="card"><h2>Reading this on a computer?</h2><p>Open this address on your phone:</p><p><b>' + SITE.slice(8) + '</b></p><button type="button" data-act="copy-link">Copy the address</button></section>') +
+      (onIOS() || onAndroid() || nativeApp() ? '' : '<section class="card"><h2>Reading this on a computer?</h2><p>Open this address on your phone:</p><p><b>' + SITE.slice(8) + '</b></p><button type="button" data-act="copy-link">Copy the address</button></section>') +
       order +
-      '<section class="card"><h2>Is it safe?</h2><ul class="steps-list"><li>No viruses, no ads and no trackers.</li><li>The Android app asks only to use the internet, show notifications and restart its reminders. It cannot read your contacts, photos, files or location.</li><li>It is built and signed by GitHub from code that <a href="https://github.com/TheOneAbovELL/sem-planner">anyone can read</a>.</li><li>Your attendance stays on your device. If you sign in, a copy is also saved to your account.</li></ul></section>' +
-      '<section class="card"><h2>Made for phones</h2><ul class="steps-list"><li>Small download that works without internet.</li><li>One thumb is enough: Present and Absent are large buttons.</li><li>On Android, mark from the notification as each class ends.</li></ul></section>';
+      '<section class="card"><h2>Is it safe?</h2><ul class="steps-list"><li>No viruses, no ads and no trackers.</li><li>The Android app asks only to use the internet, show notifications and restart its reminders. It cannot read your contacts, photos, files or location.</li><li>Both apps are built by GitHub from code that <a href="https://github.com/TheOneAbovELL/sem-planner">anyone can read</a>. The Android app is also signed there.</li><li>Your attendance stays on your device. If you sign in, a copy is also saved to your account.</li></ul></section>' +
+      '<section class="card"><h2>Made for phones</h2><ul class="steps-list"><li>Small download that works without internet.</li><li>One thumb is enough: Present and Absent are large buttons.</li><li>In the Android and iPhone apps, mark from the notification as each class ends. On iPhone, hold the notification to see the buttons.</li></ul></section>';
   }
 
   /* Suggests the phone app to anyone using the website in a browser. */
   function phonePrompt() {
-    if (window.AndroidApp || installed() || onIOS() || flag('semsix.phone')) return '';
+    if (nativeApp() || installed() || onIOS() || flag('semsix.phone')) return '';
     return '<div class="card prompt"><div><h2>' + (onAndroid() ? 'Get the Android app' : 'Best on your phone') + '</h2><p class="muted">' + (onAndroid() ? 'Mark classes from a notification, with no internet needed. Free, with no ads.' : 'Mark each class as you leave it. Free for Android and iPhone, with no ads.') + '</p></div><a class="button" href="#phone">How to install</a><button type="button" data-act="phone-off">Not now</button></div>';
   }
 
@@ -496,7 +500,7 @@
     var head = '<header class="page"><h1>Weekly timetable</h1><p>' + esc(branch().name) + ', ' + semName(state.sem) + (printed ? '. Lectures in ' + branch().room + ', effective from 5 January 2027.' : '.') + '</p></header>' + choiceNotice();
     if (!hasTimetable()) return head + '<div class="card prompt"><div><h2>No classes yet</h2><p class="muted">' + (state.sem === 2 ? 'No 2nd semester timetable is published for Patna yet, so add the one your class follows.' : 'Every day of your week is empty.') + '</p></div><a class="button primary" href="#week/edit">Add classes</a></div>';
     return head + '<div class="toolbar"><button type="button" data-act="ics">Add classes to my calendar</button><a class="button" href="#week/edit">Edit my week</a>' +
-      (window.AndroidApp ? '' : '<button type="button" data-act="print">Print</button>') + '</div>' + grid + daily;
+      (nativeApp() ? '' : '<button type="button" data-act="print">Print</button>') + '</div>' + grid + daily;
   }
 
   /* One course, one card: the percentage, what it means, and two buttons. */
@@ -824,11 +828,12 @@
       '<p class="muted">' + (ui.protected ? 'This browser has agreed not to clear it to free space.' : 'This browser may clear it if space runs low. Installing the app and saving backups protects you.') + ' Clearing browsing data still removes this copy' + (cloud.user() ? ', and signing in again brings it back.' : ', so keep a backup file.') + '</p>' +
       (ui.days.length ? '<form data-form="snapshot" class="inline"><label>Go back to how things were on<select name="day">' + ui.days.map(function (d) { return '<option value="' + d + '">' + nice(d, true) + '</option>'; }).join('') + '</select></label><button>Restore that day</button></form>' : '') +
       '<p class="muted">' + (state.backedUp ? 'Last backup file: ' + nice(L.iso(new Date(state.backedUp)), true) + '.' : 'No backup file saved yet.') + '</p><div class="toolbar"><button type="button" data-act="export">Save backup</button><label class="button">Restore from file<input type="file" accept=".json,application/json" data-change="import" hidden></label></div></details>' +
-      (window.AndroidApp && window.AndroidApp.remind ? '<details class="panel" data-id="set-remind"><summary>Attendance reminders</summary><p class="muted">As each class ends, a notification with Present and Absent on it, and one at 5 PM if anything is still open. They can arrive a few minutes late.</p><button type="button" data-act="reminders">' + (flag('semsix.remind') === 'off' ? 'Turn reminders on' : 'Turn reminders off') + '</button></details>' : '') +
+      (nativeApp() && nativeApp().remind ? '<details class="panel" data-id="set-remind"><summary>Attendance reminders</summary><p class="muted">As each class ends, a notification with Present and Absent on it, and one at 5 PM if anything is still open. ' + (window.IOSApp ? 'Hold a notification to see the buttons. iPhone schedules about two weeks ahead, so open the app now and then.' : 'They can arrive a few minutes late.') + '</p><button type="button" data-act="reminders">' + (flag('semsix.remind') === 'off' ? 'Turn reminders on' : 'Turn reminders off') + '</button></details>' : '') +
       '<details class="panel" data-id="set-app"><summary>Get the app</summary>' + getApp() + '<p><a href="#phone">Install guide and safety</a></p>' +
       '<p class="muted"><button type="button" class="version" data-act="version">Version ' + CONFIG.version + '</button>. <button type="button" class="link" data-act="update-check">Check for a newer one</button></p></details>' +
       '<details class="panel" data-id="set-reset"><summary>Start over</summary>' + (cloud.user() ? '<p class="muted">Signs you out and clears this device. The copy in your account stays.</p>' : '') + '<button type="button" class="danger" data-act="reset">Erase data on this device</button></details>' +
-      '<section class="card contact"><h2>Help and contact</h2><p class="muted">Found something wrong, or need a hand? Write to <a href="mailto:' + CONTACT + '?subject=Sem%20Planner%20' + CONFIG.version + '">' + CONTACT + '</a>.</p><button type="button" data-act="guide">How this app works</button></section>';
+      '<section class="card contact"><h2>Help and contact</h2><p class="muted">Found something wrong, or need a hand? Write to <a href="mailto:' + CONTACT + '?subject=Sem%20Planner%20' + CONFIG.version + '">' + CONTACT + '</a>.</p><button type="button" data-act="guide">How this app works</button></section>' +
+      '<p class="credit">Made by Omjee R Giri. <a href="https://github.com/TheOneAbovELL" target="_blank" rel="noopener">GitHub</a></p>';
   }
 
   function accountCard() {
@@ -879,8 +884,8 @@
 
   /* Notification answers belong to the data being replaced, so they go with it. */
   function dropNotificationMarks() {
-    if (!window.AndroidApp || !window.AndroidApp.marksWaiting) return;
-    try { window.AndroidApp.marksSaved(JSON.stringify(JSON.parse(window.AndroidApp.marksWaiting()).map(function (m) { return m.key; }))); } catch (e) { /* nothing was waiting */ }
+    if (!nativeApp() || !nativeApp().marksWaiting) return;
+    try { nativeApp().marksSaved(JSON.stringify(JSON.parse(nativeApp().marksWaiting()).map(function (m) { return m.key; }))); } catch (e) { /* nothing was waiting */ }
   }
 
   function wipeDevice() {
@@ -904,7 +909,7 @@
       '<fieldset><legend>Branch</legend>' + Object.keys(SEM.BRANCHES).map(function (b) {
         return '<label class="choice"><input type="radio" name="branch" value="' + b + '" required><span><b>' + b + '</b>' + SEM.BRANCHES[b].name + '</span></label>';
       }).join('') + '</fieldset><div class="plan-fields"></div><button class="primary">Open my timetable</button></form>' +
-      (cloud.enabled ? '<p><a href="#account">I already have an account</a></p>' : '') + iosPrompt(false) + (window.AndroidApp || installed() ? '' : '<p><a href="#phone">Best on your phone: how to install it, and is it safe?</a></p>') +
+      (cloud.enabled ? '<p><a href="#account">I already have an account</a></p>' : '') + iosPrompt(false) + (nativeApp() || installed() ? '' : '<p><a href="#phone">Best on your phone: how to install it, and is it safe?</a></p>') +
       '<p class="muted">Your data stays on this device' + (cloud.enabled ? ' unless you make an account' : '') + '.</p></div>';
   }
 
@@ -917,7 +922,7 @@
       ['courses', 'Syllabus and marks', 'Modules, books, topics to tick off, and the marks you still need.']
     ];
     if (cloud.enabled) items.push(['settings', 'Sign in to sync', 'An account keeps a copy online for your phone and laptop. Other students cannot read it; the person who runs this site can.']);
-    if (!window.AndroidApp && !installed()) items.push(['today', 'Best on your phone', 'Install it from Settings, Get the app. It is free, has no ads and works without internet.']);
+    if (!nativeApp() && !installed()) items.push(['today', 'Best on your phone', 'Install it from Settings, Get the app. It is free, has no ads and works without internet.']);
     return '<h2 id="guide-title" tabindex="-1" autofocus>How Sem Planner works</h2><ul>' + items.map(function (i) {
       return '<li><svg class="icon" aria-hidden="true"><use href="#i-' + i[0] + '"/></svg><div><h3>' + i[1] + '</h3><p>' + i[2] + '</p></div></li>';
     }).join('') + '</ul><div class="toolbar">' + (cloud.enabled && !cloud.user() ? '<button type="button" class="primary" data-act="guide-signin">Sign in or create account</button><button type="button" data-act="guide-close">Later</button>' : '<button type="button" class="primary" data-act="guide-close">Got it</button>') + '</div>';
@@ -941,20 +946,20 @@
   /* The Android app raises the notifications; it only needs the plan for them. */
   var lastPlan = null;
   function remind() {
-    if (!window.AndroidApp || !window.AndroidApp.remind) return;
+    if (!nativeApp() || !nativeApp().remind) return;
     var plan = state.branch && flag('semsix.remind') !== 'off' ? JSON.stringify(L.notifications(state, Date.now())) : '{}';
     if (plan === lastPlan) return;
     lastPlan = plan;
-    window.AndroidApp.remind(plan);
+    nativeApp().remind(plan);
   }
   /* Marks given on a notification are saved here first, then cleared on the phone. */
   function takeNotificationMarks() {
-    if (!window.AndroidApp || !window.AndroidApp.marksWaiting) return;
+    if (!nativeApp() || !nativeApp().marksWaiting) return;
     var list = [];
-    try { list = JSON.parse(window.AndroidApp.marksWaiting()); } catch (e) { return; }
+    try { list = JSON.parse(nativeApp().marksWaiting()); } catch (e) { return; }
     if (!list.length || !state.branch) return;
     var before = JSON.stringify(state), added = L.takeMarks(state, list);
-    var done = function () { window.AndroidApp.marksSaved(JSON.stringify(list.map(function (m) { return m.key; }))); };
+    var done = function () { nativeApp().marksSaved(JSON.stringify(list.map(function (m) { return m.key; }))); };
     if (!added) { done(); return; }
     state.saved = Math.max(Date.now(), state.saved + 1);
     Store.write(state, today()).then(function (ok) { if (ok) done(); });
@@ -984,7 +989,7 @@
       b.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-' + (dark ? 'sun' : 'moon') + '"/></svg>';
       b.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
     }
-    if (window.AndroidApp && window.AndroidApp.theme) window.AndroidApp.theme(dark);
+    if (nativeApp() && nativeApp().theme) nativeApp().theme(dark);
   }
 
   function render() {

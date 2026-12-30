@@ -34,3 +34,11 @@ jobs:
           mkdir -p android/app/src/main/assets
           cp dist/sem-planner.html android/app/src/main/assets/index.html
           gradle -p android assembleDebug --no-daemon
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: bash scripts/build-ios.sh simulator

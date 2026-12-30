@@ -4,4 +4,7 @@ android/.gradle/
 android/build/
 android/app/build/
 node_modules/
+ios/SemPlanner.xcodeproj/
+ios/Info.plist
+ios/App/index.html
 *.pdf

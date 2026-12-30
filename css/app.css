@@ -451,6 +451,8 @@ nav .help { display: none; }
 .log-P:active { background: color-mix(in srgb, var(--ok) 22%, var(--surface)); }
 .log-A:active { background: color-mix(in srgb, var(--bad) 22%, var(--surface)); }
 .summary a { display: inline-block; margin-top: .25rem; }
+.credit { margin: 2rem 0 0; text-align: center; font-size: .75rem; font-weight: 400; color: var(--muted); }
+.credit a { color: inherit; }
 /* iPhone zooms into any field with text under 16px. */
 @supports (-webkit-touch-callout: none) { input, select, textarea { font-size: 16px; } }
 .steps-list { margin: .5rem 0; padding-left: 1.2rem; display: grid; gap: .3rem; }

@@ -37,4 +37,17 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/sem-planner.apk dist/sem-planner.html --title "Sem Planner $GITHUB_REF_NAME" --notes "Android app (sem-planner.apk) and single-file offline version (sem-planner.html)."
+        run: gh release create "$GITHUB_REF_NAME" dist/sem-planner.apk dist/sem-planner.html --title "Sem Planner $GITHUB_REF_NAME" --notes "Android app (sem-planner.apk), iPhone and iPad app (sem-planner.ipa, sign it with your own Apple ID to install) and single-file offline version (sem-planner.html)."
+  ios:
+    needs: release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: bash scripts/build-ios.sh ipa
+      - name: Add the iPhone app to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/sem-planner.ipa
