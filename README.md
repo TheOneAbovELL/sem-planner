@@ -40,6 +40,10 @@ Module wording is copied from these books, with obvious misprints corrected. Whe
 
 ## Use it as an app
 
+**Sem Planner works best on your phone**: mark a class as you leave it, open it without internet, and on Android answer straight from the notification. It is free, with no viruses, ads or trackers. The [install guide](https://theoneabovell.github.io/sem-planner/#phone) has the steps.
+
+The Android app asks only to use the internet, show notifications and restart its reminders. It is built and signed by GitHub from the code in this repository. It is not on the Play Store, so Android may warn that it does not know it: download it only from the releases here.
+
 | Device | How |
 | --- | --- |
 | Android (APK) | Download `sem-planner.apk` from the [latest release](https://github.com/TheOneAbovELL/sem-planner/releases/latest) and open it. Android will ask you to allow installs from your browser. |
