@@ -775,11 +775,8 @@
   var EVENTS = [
     { from: '2026-12-15', to: '2027-01-03', type: 'admin', name: 'Course registration on the ERP portal' },
     { from: '2027-01-05', type: 'admin', name: 'Classes begin' },
-    { from: '2027-01-30', to: '2027-02-01', type: 'activity', name: 'Annual Sports Meet (Mesra campus)' },
     { from: '2027-02-02', to: '2027-02-09', type: 'exam', name: 'First quiz' },
-    { from: '2027-02-11', to: '2027-02-15', type: 'activity', name: 'Chetan Devraj cricket tournament (Mesra campus)' },
     { from: '2027-02-23', to: '2027-03-02', type: 'exam', name: 'Mid semester examination', noClass: true },
-    { from: '2027-03-26', to: '2027-03-28', type: 'activity', name: 'BITOTSAV (Mesra campus)' },
     { from: '2027-04-01', to: '2027-04-08', type: 'exam', name: 'Assignment and second quiz' },
     { from: '2027-04-22', type: 'admin', name: 'Last day of classes' },
     { from: '2027-04-23', to: '2027-04-26', type: 'exam', name: 'Preparatory leave', noClass: true },
